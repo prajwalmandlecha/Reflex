@@ -245,9 +245,22 @@ async def init_db_schema():
         created_at              TIMESTAMPTZ DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS guardrail_versions (
+        id                      BIGSERIAL PRIMARY KEY,
+        scope                   VARCHAR(32) NOT NULL,
+        target_id               VARCHAR(64),
+        version                 INT NOT NULL DEFAULT 1,
+        manifest                JSONB NOT NULL,
+        changed_by              VARCHAR(128) DEFAULT 'operator',
+        change_summary          TEXT DEFAULT '',
+        created_at              TIMESTAMPTZ DEFAULT NOW()
+    );
+
     CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);
     CREATE INDEX IF NOT EXISTS idx_users_role ON users (role);
     CREATE INDEX IF NOT EXISTS idx_users_status ON users (status);
+    CREATE INDEX IF NOT EXISTS idx_guardrail_versions_scope_target
+        ON guardrail_versions (scope, COALESCE(target_id, '__global__'), version DESC);
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions (user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_jti ON user_sessions (token_jti);
 
@@ -310,6 +323,25 @@ reason := sprintf("action ''%s'' is restricted outside business hours (%s to %s 
 	tw.start != ""
 	tw.end != ""
 	not within_window(tw.start, tw.end)
+}
+
+# Rule 8: Per-parameter per-call ceilings (stateless max) — enforced in Rego.
+deny if {
+	some param_name, param_cfg in object.get(input.constraints, "params", {})
+	max_val := object.get(param_cfg, "max", 0)
+	max_val > 0
+	pv := object.get(object.get(input, "params", {}), param_name, object.get(object.get(input, "arguments", {}), param_name, null))
+	pv != null
+	to_number(pv) > max_val
+}
+
+reason := sprintf("action ''%s'' denied: parameter ''%s'' value %v exceeds per-call cap %v", [input.action, param_name, pv, max_val]) if {
+	some param_name, param_cfg in object.get(input.constraints, "params", {})
+	max_val := object.get(param_cfg, "max", 0)
+	max_val > 0
+	pv := object.get(object.get(input, "params", {}), param_name, object.get(object.get(input, "arguments", {}), param_name, null))
+	pv != null
+	to_number(pv) > max_val
 }
 
 within_window(start, end) if {

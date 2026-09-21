@@ -311,3 +311,101 @@ export type UserSession = {
   expires_at: string;
   revoked: boolean;
 };
+
+// Unified Guardrail Types
+export type GuardrailMetadata = {
+  name: string;
+  scope: "global" | "class";
+  target_id?: string | null;
+  version: number;
+  description?: string;
+  updated_at?: string | null;
+  updated_by?: string | null;
+};
+
+export type GuardrailPermissions = {
+  allowed_tools: string[];
+};
+
+export type GuardrailRuleItem = {
+  name?: string;
+  action: string;
+  effect: "allow" | "deny";
+  conditions: RuleCondition[];
+  description?: string;
+};
+
+export type ParamLimit = {
+  max?: number | null;
+  daily_cents?: number | null;
+  hourly_cents?: number | null;
+  monthly_cents?: number | null;
+};
+
+export type ToolLimitConfig = {
+  rate_limit?: {
+    max_calls: number;
+    window_seconds: number;
+  } | null;
+  time_window?: {
+    start: string;
+    end: string;
+  } | null;
+  params?: Record<string, ParamLimit>;
+};
+
+export type SharedToolLimitConfig = {
+  caps?: {
+    param: string;
+    window: "daily" | "hourly" | "monthly";
+    limit_cents: number;
+    scope: "fleet" | "class";
+  }[];
+  rate_limits?: {
+    max_calls: number;
+    window_seconds: number;
+    scope: "fleet" | "class";
+  }[];
+};
+
+export type GuardrailManifest = {
+  schema_version: string;
+  metadata: GuardrailMetadata;
+  permissions: GuardrailPermissions;
+  rules: GuardrailRuleItem[];
+  limits: Record<string, ToolLimitConfig>;
+  shared_limits: Record<string, SharedToolLimitConfig>;
+};
+
+export type GuardrailVersion = {
+  id: number;
+  scope: string;
+  target_id: string | null;
+  version: number;
+  manifest: GuardrailManifest;
+  changed_by: string;
+  change_summary: string;
+  created_at: string;
+};
+
+export type GuardrailDiffChange = {
+  category: "permissions" | "rules" | "limits" | "shared_limits" | "metadata";
+  type: "added" | "removed" | "modified";
+  path: string;
+  old_value?: any;
+  new_value?: any;
+  description: string;
+};
+
+export type GuardrailDiff = {
+  version_a: number;
+  version_b: number;
+  changes: GuardrailDiffChange[];
+};
+
+export type GuardrailValidationResult = {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  compiled_rego: string;
+};

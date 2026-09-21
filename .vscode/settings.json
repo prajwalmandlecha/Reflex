@@ -1,0 +1,15 @@
+{
+  "yaml.schemas": {
+    "http://localhost:8000/api/v1/guardrails/schema.json": [
+      "guardrails/**/*.yaml",
+      "guardrails/**/*.yml",
+      "*guardrail*.yaml",
+      "*guardrail*.yml"
+    ]
+  },
+  "yaml.customTags": [],
+  "yaml.format.enable": true,
+  "yaml.validate": true,
+  "yaml.completion": true,
+  "yaml.hover": true
+}

@@ -34,7 +34,11 @@ import {
 import type { AgentClass, AgentInstance, BankTool } from '@/lib/types';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { Plus, Ban, Wrench, DollarSign, Clock, Settings2, Search, X, CheckCircle2, Trash2, ChevronDown, Eye, Layers } from 'lucide-react';
+import { Plus, Ban, Wrench, DollarSign, Clock, Settings2, Search, X, CheckCircle2, Trash2, ChevronDown, Eye, Layers, History, Download, Upload, Code2, Shield } from 'lucide-react';
+import { VersionTimelineDrawer } from '@/components/guardrails/version-timeline';
+import { ImportDialog } from '@/components/guardrails/import-dialog';
+import { RegoInspectDrawer } from '@/components/guardrails/rego-inspect-drawer';
+import { ManifestPreview } from '@/components/guardrails/manifest-preview';
 
 export function AgentClassesView({
   classes,
@@ -350,6 +354,41 @@ function ClassForm({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Guardrail profile drawers & modals
+  const [showTimelineDrawer, setShowTimelineDrawer] = useState(false);
+  const [showImportDialog, setShowImportDialog] = useState(false);
+  const [showRegoDrawer, setShowRegoDrawer] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportYaml, setExportYaml] = useState('');
+  const [activeRegoSource, setActiveRegoSource] = useState('');
+
+  const classScope = classData ? `class:${classData.id}` : '';
+
+  const handleOpenExport = async () => {
+    if (!classScope) return;
+    try {
+      const res = await api.exportGuardrail(classScope);
+      setExportYaml(typeof res === 'string' ? res : JSON.stringify(res, null, 2));
+      setShowExportModal(true);
+    } catch (e: any) {
+      alert(`Export failed: ${e.message}`);
+    }
+  };
+
+  const handleOpenRego = async () => {
+    try {
+      let parsed = {};
+      try {
+        parsed = JSON.parse(constraintsJson);
+      } catch {}
+      const res = await api.compileVisualRules([], parsed, classData?.id, 'class');
+      setActiveRegoSource(res.rego_source || '');
+      setShowRegoDrawer(true);
+    } catch (e: any) {
+      alert(`Compile failed: ${e.message}`);
+    }
+  };
+
   useEffect(() => {
     api.getAllTools().then(setTools).catch(() => {});
   }, []);
@@ -430,6 +469,59 @@ function ClassForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4 pt-2">
+      {classData && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-white/5 bg-white/[0.02] p-2.5 rounded-lg">
+          <div className="flex items-center gap-2">
+            <Shield className="h-4 w-4 text-cyan-400" />
+            <span className="font-mono text-xs uppercase tracking-wider text-ink-primary font-semibold">
+              Class Guardrail Profile ({classData.id})
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowTimelineDrawer(true)}
+              className="border-white/10 bg-white/5 text-ink-secondary hover:text-white font-mono text-[11px] h-7"
+            >
+              <History className="mr-1 h-3 w-3 text-amber-400" />
+              History
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleOpenExport}
+              className="border-white/10 bg-white/5 text-ink-secondary hover:text-white font-mono text-[11px] h-7"
+            >
+              <Download className="mr-1 h-3 w-3 text-cyan-400" />
+              Export
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowImportDialog(true)}
+              className="border-white/10 bg-white/5 text-ink-secondary hover:text-white font-mono text-[11px] h-7"
+            >
+              <Upload className="mr-1 h-3 w-3 text-emerald-400" />
+              Import
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleOpenRego}
+              className="border-white/10 bg-white/5 text-ink-secondary hover:text-white font-mono text-[11px] h-7"
+            >
+              <Code2 className="mr-1 h-3 w-3 text-accent" />
+              Rego
+            </Button>
+          </div>
+        </div>
+      )}
+
       {error && (
         <div className="border border-rose-500/30 bg-rose-500/10 p-2.5 rounded font-mono text-xs text-rose-400">
           {error}
@@ -628,6 +720,52 @@ function ClassForm({
           </Button>
         )}
       </div>
+
+      {/* Version Timeline Drawer */}
+      <VersionTimelineDrawer
+        open={showTimelineDrawer}
+        onOpenChange={setShowTimelineDrawer}
+        scope={classScope}
+        onRestoreSuccess={() => {
+          onComplete();
+        }}
+      />
+
+      {/* Import Guardrails Dialog */}
+      <ImportDialog
+        open={showImportDialog}
+        onOpenChange={setShowImportDialog}
+        targetScope={classScope}
+        onImportSuccess={() => {
+          onComplete();
+        }}
+      />
+
+      {/* Inspect Compiled Rego Drawer */}
+      <RegoInspectDrawer
+        open={showRegoDrawer}
+        onOpenChange={setShowRegoDrawer}
+        regoSource={activeRegoSource}
+        scopeTitle={`${name || 'Agent Class'} (OPA Rego)`}
+      />
+
+      {/* Export YAML Preview Modal */}
+      <Dialog open={showExportModal} onOpenChange={setShowExportModal}>
+        <DialogContent className="max-w-2xl border-border bg-surface text-ink-primary">
+          <DialogHeader>
+            <DialogTitle className="font-mono text-sm uppercase tracking-wider text-ink-primary">
+              Export Guardrail Manifest ({classScope})
+            </DialogTitle>
+          </DialogHeader>
+          <div className="py-2">
+            <ManifestPreview
+              content={exportYaml}
+              language="yaml"
+              filename={`guardrail-${classData?.id || 'class'}.yaml`}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
     </form>
   );
 }
@@ -643,7 +781,6 @@ function VisualConstraintEditor({
   constraintsJson: string;
   setConstraintsJson: (s: string) => void;
 }) {
-  const [editorMode, setEditorMode] = useState<'visual' | 'json'>('visual');
   const [targetTool, setTargetTool] = useState<string>(selectedTools[0] || '');
   // All fields start EMPTY so nothing is added unless the user explicitly fills
   // it in. Previously these were pre-filled (60/3600/09:00/17:00), which meant
@@ -861,7 +998,6 @@ function VisualConstraintEditor({
     setParamName(firstParam);
     const prule = (conf.params || {})[firstParam] || {};
     setParamMax(prule.max != null ? prule.max.toString() : '');
-    setEditorMode('visual');
   };
 
   return (
@@ -883,43 +1019,9 @@ function VisualConstraintEditor({
             Dynamic Operational Constraints (Rate Limits & Parameter Spend Caps)
           </span>
         </CollapsibleTrigger>
-
-        <div className="flex items-center gap-1 border border-white/[0.06] bg-slate-900/90 p-1 rounded-md font-mono text-[10px] shrink-0 shadow-inner">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setEditorMode('visual');
-            }}
-            className={cn(
-              'px-2.5 py-1 rounded text-[10px] font-mono font-semibold uppercase whitespace-nowrap transition-[background-color,border-color,color] duration-150 cursor-pointer',
-              editorMode === 'visual'
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm'
-                : 'text-ink-secondary hover:text-white hover:bg-white/5'
-            )}
-          >
-            Visual Form
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setEditorMode('json');
-            }}
-            className={cn(
-              'px-2.5 py-1 rounded text-[10px] font-mono font-semibold uppercase whitespace-nowrap transition-[background-color,border-color,color] duration-150 cursor-pointer',
-              editorMode === 'json'
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm'
-                : 'text-ink-secondary hover:text-white hover:bg-white/5'
-            )}
-          >
-            Raw JSON
-          </button>
-        </div>
       </div>
 
       <CollapsibleContent>
-      {editorMode === 'visual' ? (
         <div className="space-y-3 pt-1">
           {/* Active Configured Constraints Cards */}
           <div className="space-y-1.5">
@@ -1218,14 +1320,6 @@ function VisualConstraintEditor({
             </Button>
           </div>
         </div>
-      ) : (
-        <textarea
-          value={constraintsJson}
-          onChange={(e) => setConstraintsJson(e.target.value)}
-          placeholder={`{\n  "transfer_money": {\n    "params": {\n      "amount_cents": {"max": 120000, "daily_cents": 500000, "hourly_cents": 100000}\n    },\n    "rate_limit": {"max_calls": 60, "window_seconds": 3600}\n  }\n}`}
-          className="mt-1 h-36 w-full border border-white/[0.06] bg-slate-900 p-2 font-mono text-[11px] leading-relaxed rounded text-white focus:outline-none focus:border-cyan-500"
-        />
-      )}
       </CollapsibleContent>
     </Collapsible>
   );

@@ -182,6 +182,40 @@ func main() {
 		json.NewEncoder(w).Encode(res)
 	})
 
+	// Internal policy testing endpoint for backend testcase runner (Phase 5)
+	r.Post("/internal/policy/test", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			RegoSource   string         `json:"rego_source"`
+			InputPayload map[string]any `json:"input_payload"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		dec, err := policyEngine.EvaluateCustom(r.Context(), req.RegoSource, req.InputPayload)
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]any{
+				"allowed":     false,
+				"decision":    "DENY",
+				"reasons":     []string{err.Error()},
+				"rego_source": req.RegoSource,
+			})
+			return
+		}
+		decisionStr := "DENY"
+		if dec.Allow {
+			decisionStr = "ALLOW"
+		}
+		json.NewEncoder(w).Encode(map[string]any{
+			"allowed":     dec.Allow,
+			"decision":    decisionStr,
+			"reasons":     []string{dec.Reason},
+			"rego_source": req.RegoSource,
+		})
+	})
+
 	// MCP Transparent Reverse Proxy — single /mcp endpoint for all agents.
 	// Gateway routes to the correct downstream based on tool name.
 	r.Mount("/mcp", mcpInterceptor)

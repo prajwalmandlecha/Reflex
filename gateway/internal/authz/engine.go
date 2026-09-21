@@ -115,6 +115,60 @@ func (e *Engine) Evaluate(ctx context.Context, input *Input) (*Decision, error) 
 	return decision, nil
 }
 
+// EvaluateCustom compiles the given rego source (or evaluates against active if empty)
+// with the provided input payload, and returns the decision.
+func (e *Engine) EvaluateCustom(ctx context.Context, regoSource string, inputMap map[string]any) (*Decision, error) {
+	if strings.TrimSpace(regoSource) == "" {
+		pq := e.prepared.Load()
+		if pq == nil {
+			return &Decision{Allow: false, Reason: "no policy loaded"}, nil
+		}
+		rs, err := pq.Eval(ctx, rego.EvalInput(inputMap))
+		if err != nil {
+			return nil, fmt.Errorf("evaluating active policy: %w", err)
+		}
+		return parseEvalResult(rs)
+	}
+
+	query, err := rego.New(
+		rego.Query("data.agp.authz"),
+		rego.Module("custom.rego", regoSource),
+	).PrepareForEval(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("compiling custom policy: %w", err)
+	}
+
+	rs, err := query.Eval(ctx, rego.EvalInput(inputMap))
+	if err != nil {
+		return nil, fmt.Errorf("evaluating custom policy: %w", err)
+	}
+	return parseEvalResult(rs)
+}
+
+func parseEvalResult(rs rego.ResultSet) (*Decision, error) {
+	if len(rs) == 0 || len(rs[0].Expressions) == 0 {
+		return &Decision{Allow: false, Reason: "policy returned no result (default deny)"}, nil
+	}
+	resultMap, ok := rs[0].Expressions[0].Value.(map[string]any)
+	if !ok {
+		return &Decision{Allow: false, Reason: "policy returned unexpected type"}, nil
+	}
+
+	decision := &Decision{}
+	if deny, ok := resultMap["deny"].(bool); ok && deny {
+		decision.Allow = false
+	} else if allow, ok := resultMap["allow"].(bool); ok {
+		decision.Allow = allow
+	}
+	if reason, ok := resultMap["reason"].(string); ok {
+		decision.Reason = reason
+	}
+	if !decision.Allow && decision.Reason == "" {
+		decision.Reason = "denied by policy"
+	}
+	return decision, nil
+}
+
 // loadAndCompile fetches active policies from Postgres/Redis and compiles them.
 // Each policy is compiled as its OWN module under a unique package path
 // (data.agp.policies.p<i>), preserving its original source verbatim — no string

@@ -75,6 +75,27 @@ reason := sprintf("action '%s' is restricted outside business hours (%s to %s UT
 	not within_window(tw.start, tw.end)
 }
 
+# Rule 8: Per-parameter per-call ceilings (stateless max) — enforced in Rego.
+# For each declared param with a positive max ceiling in input.constraints.params,
+# the call's value (checked in params and arguments) must not exceed it.
+deny if {
+	some param_name, param_cfg in object.get(input.constraints, "params", {})
+	max_val := object.get(param_cfg, "max", 0)
+	max_val > 0
+	pv := object.get(object.get(input, "params", {}), param_name, object.get(object.get(input, "arguments", {}), param_name, null))
+	pv != null
+	to_number(pv) > max_val
+}
+
+reason := sprintf("action '%s' denied: parameter '%s' value %v exceeds per-call cap %v", [input.action, param_name, pv, max_val]) if {
+	some param_name, param_cfg in object.get(input.constraints, "params", {})
+	max_val := object.get(param_cfg, "max", 0)
+	max_val > 0
+	pv := object.get(object.get(input, "params", {}), param_name, object.get(object.get(input, "arguments", {}), param_name, null))
+	pv != null
+	to_number(pv) > max_val
+}
+
 # within_window reports whether the current UTC time falls inside [start, end].
 # Overnight windows (start > end) wrap past midnight: inside means >= start OR
 # <= end.

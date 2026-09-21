@@ -1,15 +1,20 @@
 """Agent Classes routes (/api/v1/classes)."""
 
 import json
+import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from app.auth import get_current_user, log_system_action, require_permission
 from app.database import get_pool
 from app.models.agent_class import AgentClassCreate, AgentClassResponse, AgentClassUpdate
+from app.models.guardrail import GuardrailManifest
 from app.redis_client import get_redis
 from app.services.config_propagation import cache_agent_class, publish_config_update
 from app.routes.fleet import publish_fleet_event
 from app.services.constraint_validation import validate_class_config
+from app.services.guardrails import assemble_manifest, create_snapshot
 from app.slugify import slugify
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/api/v1/classes", tags=["Agent Classes"])
@@ -96,6 +101,16 @@ async def create_agent_class(cls: AgentClassCreate, current_user: dict = Depends
     await publish_config_update("class", class_id)
     await log_system_action(current_user, "class_created", class_id, cls.name)
 
+    try:
+        await create_snapshot(
+            "class",
+            class_id,
+            changed_by=current_user.get("email", "operator"),
+            change_summary=f"Created agent class '{cls.name}'",
+        )
+    except Exception as e:
+        logger.warning("Failed to create initial guardrail snapshot for class %s: %s", class_id, e)
+
     constraints = json.loads(row["default_constraints"]) if isinstance(row["default_constraints"], str) else (row["default_constraints"] or {})
     caps = json.loads(row["default_caps"]) if isinstance(row["default_caps"], str) else (row["default_caps"] or {})
     return AgentClassResponse(
@@ -180,6 +195,16 @@ async def update_agent_class(class_id: str, cls: AgentClassUpdate, current_user:
     await publish_config_update("class", class_id)
     await log_system_action(current_user, "class_updated", class_id, name)
 
+    try:
+        await create_snapshot(
+            "class",
+            class_id,
+            changed_by=current_user.get("email", "operator"),
+            change_summary=f"Updated agent class '{name}'",
+        )
+    except Exception as e:
+        logger.warning("Failed to create guardrail snapshot for class %s: %s", class_id, e)
+
     u_constraints = json.loads(updated["default_constraints"]) if isinstance(updated["default_constraints"], str) else (updated["default_constraints"] or {})
     u_caps = json.loads(updated["default_caps"]) if isinstance(updated["default_caps"], str) else (updated["default_caps"] or {})
     return AgentClassResponse(
@@ -188,6 +213,21 @@ async def update_agent_class(class_id: str, cls: AgentClassUpdate, current_user:
         default_constraints=u_constraints, default_caps=u_caps, status=updated["status"],
         created_at=updated["created_at"], updated_at=updated["updated_at"], instance_count=0,
     )
+
+
+@router.get("/{class_id}/guardrail", response_model=GuardrailManifest)
+async def get_agent_class_guardrail(
+    class_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Return the current class configuration structured as a GuardrailManifest."""
+    try:
+        return await assemble_manifest("class", class_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except Exception as e:
+        logger.exception("Failed to assemble guardrail manifest for class %s: %s", class_id, e)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
 @router.post("/{class_id}/revoke")

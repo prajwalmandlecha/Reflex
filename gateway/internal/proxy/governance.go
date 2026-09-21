@@ -41,17 +41,12 @@ func (p *MCPProxy) governCall(
 		return false, "killswitch", ksRes.Reason, t, nil
 	}
 
-	// Stage 2: Static Per-Tool Constraints (stateless checks). Time windows are
-	// now enforced by OPA Rego (see the default policy's time_window rule), so
-	// this stage only handles per-parameter ceilings. Stateful counters (rate
-	// limit, cumulative spend) are committed atomically in Stage 4 — no
-	// dry-run/commit split, so there's no TOCTOU window.
+	// Stage 2: Static Safety Invariants (stateless safety checks). Stateless
+	// policy rules (time windows, per-parameter ceilings) are evaluated by OPA
+	// Rego in Stage 3. Stateful counters (rate limit, cumulative spend) are
+	// committed atomically in Stage 4.
 	cStart := time.Now()
 
-	// Stage 2a: Per-parameter per-call ceilings (stateless). Each declared param
-	// with a Max is checked against the call's value (absolute). This is the
-	// parameter-level cap: bounds the actual knob the agent turns, sign-agnostic
-	// (handles deposit vs withdraw identically), and scoped per tool+param.
 	if kind == callKindTool {
 		// Fail-closed presence check: any param with a cap declared MUST be
 		// present and numeric, or the cap could be bypassed by omitting the
@@ -66,12 +61,6 @@ func (p *MCPProxy) governCall(
 		// that is missing or non-numeric would let the agent dodge spend caps by
 		// omitting it. (Optional money fields are legitimately omittable.)
 		if ok, reason := p.constraintCheck.CheckRequiredMoneyFields(cfg, toolName, args); !ok {
-			t.ConstraintMs = ms(time.Since(cStart))
-			metrics.ConstraintCheckDuration.WithLabelValues(toolName).Observe(t.ConstraintMs / 1000.0)
-			t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs
-			return false, "constraint", reason, t, nil
-		}
-		if ok, reason := p.constraintCheck.CheckParamMax(cfg, toolName, args); !ok {
 			t.ConstraintMs = ms(time.Since(cStart))
 			metrics.ConstraintCheckDuration.WithLabelValues(toolName).Observe(t.ConstraintMs / 1000.0)
 			t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs

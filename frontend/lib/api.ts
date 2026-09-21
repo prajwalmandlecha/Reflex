@@ -11,6 +11,10 @@ import type {
   BankTool,
   FleetCaps,
   FleetRateLimits,
+  GuardrailManifest,
+  GuardrailVersion,
+  GuardrailDiff,
+  GuardrailValidationResult,
 } from "./types";
 
 // Empty base = same-origin requests; nginx proxies /api/ and /ws/ to the backend.
@@ -370,10 +374,15 @@ export const api = {
     );
   },
 
-  async compileVisualRules(rules: any[]): Promise<{ rego_source: string }> {
+  async compileVisualRules(
+    rules: any[],
+    limits?: Record<string, any>,
+    target_id?: string,
+    scope?: string
+  ): Promise<{ rego_source: string }> {
     return request<{ rego_source: string }>("/api/v1/policies/compile-visual", {
       method: "POST",
-      body: JSON.stringify(rules),
+      body: JSON.stringify({ rules, limits, target_id, scope }),
     });
   },
 
@@ -656,6 +665,84 @@ export const api = {
 
   async getRolePermissionsMatrix(): Promise<any> {
     return request<any>("/api/v1/users/roles/permissions");
+  },
+
+  // --- Unified Guardrails ---
+  async exportGuardrail(
+    scope: string,
+    targetId?: string,
+    format: "yaml" | "json" = "yaml"
+  ): Promise<string | GuardrailManifest> {
+    const token =
+      typeof window !== "undefined"
+        ? localStorage.getItem("reflex_auth_token")
+        : null;
+    const target = targetId ? `/${encodeURIComponent(targetId)}` : "";
+    const headers: Record<string, string> = {};
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+
+    const res = await fetch(
+      `${API_BASE}/api/v1/guardrails/export/${scope}${target}?format=${format}`,
+      { headers }
+    );
+    if (!res.ok) {
+      throw new Error(`Export failed: ${res.statusText}`);
+    }
+    if (format === "json") {
+      return res.json();
+    }
+    return res.text();
+  },
+
+  async importGuardrail(payload: {
+    manifest_yaml?: string;
+    manifest?: any;
+    changed_by?: string;
+    change_summary?: string;
+  }): Promise<GuardrailVersion> {
+    return request<GuardrailVersion>("/api/v1/guardrails/import", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async validateGuardrail(payload: {
+    manifest_yaml?: string;
+    manifest?: any;
+  }): Promise<GuardrailValidationResult> {
+    return request<GuardrailValidationResult>("/api/v1/guardrails/validate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async getGuardrailVersions(
+    scope: string,
+    targetId?: string
+  ): Promise<GuardrailVersion[]> {
+    const target = targetId ? `/${encodeURIComponent(targetId)}` : "";
+    return request<GuardrailVersion[]>(`/api/v1/guardrails/versions/${encodeURIComponent(scope)}${target}`);
+  },
+
+  async getGuardrailVersionDetail(versionId: number): Promise<GuardrailVersion> {
+    return request<GuardrailVersion>(`/api/v1/guardrails/version/${versionId}`);
+  },
+
+  async diffGuardrailVersions(
+    versionIdA: number,
+    versionIdB: number
+  ): Promise<GuardrailDiff> {
+    return request<GuardrailDiff>(`/api/v1/guardrails/diff/${versionIdA}/${versionIdB}`);
+  },
+
+  async restoreGuardrailVersion(versionId: number): Promise<GuardrailVersion> {
+    return request<GuardrailVersion>(`/api/v1/guardrails/restore/${versionId}`, {
+      method: "POST",
+    });
+  },
+
+  async getClassGuardrail(classId: string): Promise<GuardrailManifest> {
+    return request<GuardrailManifest>(`/api/v1/classes/${encodeURIComponent(classId)}/guardrail`);
   },
 };
 

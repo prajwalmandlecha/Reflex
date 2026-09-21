@@ -80,7 +80,7 @@ const navItems: {
   { id: 'command', label: 'Command Center', icon: LayoutDashboard, allowedRoles: ['admin', 'operator'] },
   { id: 'agents', label: 'Agents', icon: Bot, allowedRoles: ['admin', 'operator'] },
   { id: 'classes', label: 'Agent Classes', icon: Boxes, allowedRoles: ['admin', 'operator'] },
-  { id: 'policies', label: 'Policies', icon: ScrollText, allowedRoles: ['admin', 'operator'] },
+  { id: 'policies', label: 'Fleet Guardrails', icon: Shield, allowedRoles: ['admin', 'operator'] },
   { id: 'bank', label: 'Bank Connections', icon: Plug, allowedRoles: ['admin', 'operator'] },
   { id: 'activity', label: 'Activity', icon: Activity, allowedRoles: ['admin', 'operator'] },
   { id: 'performance', label: 'Performance & Latency', icon: Gauge, allowedRoles: ['admin', 'operator'] },

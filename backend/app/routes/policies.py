@@ -1,6 +1,7 @@
 """Policies routes (/api/v1/policies)."""
 
 import json
+import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from app.auth import get_current_user, log_system_action, require_permission
 from app.database import get_pool
@@ -12,7 +13,10 @@ from app.models.policy import (
     PolicyDryRunRequest, PolicyDryRunResult,
 )
 from app.services.config_propagation import cache_active_policies, publish_config_update
+from app.services.guardrails import create_snapshot
 from app.services.policy_engine import validate_rego, evaluate_rego_testcase, visual_rules_to_rego
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/policies", tags=["Policies"])
 
@@ -116,6 +120,16 @@ async def create_policy(p: PolicyCreate, current_user: dict = Depends(require_pe
         await cache_active_policies()
         await publish_config_update("policy", str(row["id"]))
 
+    try:
+        await create_snapshot(
+            p.scope,
+            p.target_id,
+            changed_by=current_user.get("email", "operator"),
+            change_summary=f"Created policy '{p.name}' ({p.scope})",
+        )
+    except Exception as e:
+        logger.warning("Failed to create guardrail snapshot for policy %s: %s", row["id"], e)
+
     rules = json.loads(row["visual_rules"]) if isinstance(row["visual_rules"], str) else (row["visual_rules"] or [])
     return PolicyResponse(
         id=row["id"], name=row["name"], scope=row["scope"], target_id=row["target_id"],
@@ -191,6 +205,16 @@ async def update_policy(policy_id: int, p: PolicyUpdate, current_user: dict = De
     await cache_active_policies()
     await publish_config_update("policy", str(policy_id))
 
+    try:
+        await create_snapshot(
+            scope,
+            target_id,
+            changed_by=current_user.get("email", "operator"),
+            change_summary=f"Updated policy '{name}' ({scope})",
+        )
+    except Exception as e:
+        logger.warning("Failed to create guardrail snapshot for updated policy %s: %s", policy_id, e)
+
     rules = json.loads(updated["visual_rules"]) if isinstance(updated["visual_rules"], str) else (updated["visual_rules"] or [])
     return PolicyResponse(
         id=updated["id"], name=updated["name"], scope=updated["scope"], target_id=updated["target_id"],
@@ -227,6 +251,16 @@ async def delete_policy(policy_id: int, current_user: dict = Depends(require_per
     await cache_active_policies()
     await publish_config_update("policy", str(policy_id))
 
+    try:
+        await create_snapshot(
+            row["scope"],
+            row["target_id"],
+            changed_by=current_user.get("email", "operator"),
+            change_summary=f"Deleted policy '{row['name']}' ({row['scope']})",
+        )
+    except Exception as e:
+        logger.warning("Failed to create guardrail snapshot for deleted policy %s: %s", policy_id, e)
+
 
 @router.post("/validate", response_model=PolicyValidateResponse)
 async def validate_policy(req: PolicyValidateRequest, current_user: dict = Depends(get_current_user)):
@@ -239,7 +273,8 @@ async def compile_visual_rules(payload: dict[str, Any], current_user: dict = Dep
     rules = payload.get("rules", []) if isinstance(payload, dict) and "rules" in payload else (payload if isinstance(payload, list) else [])
     target_id = payload.get("target_id") if isinstance(payload, dict) else None
     scope = payload.get("scope", "global") if isinstance(payload, dict) else "global"
-    rego_code = visual_rules_to_rego(rules, target_id=target_id, scope=scope)
+    limits = payload.get("limits") if isinstance(payload, dict) else None
+    rego_code = visual_rules_to_rego(rules, target_id=target_id, scope=scope, limits=limits)
     return {"rego_source": rego_code}
 
 
