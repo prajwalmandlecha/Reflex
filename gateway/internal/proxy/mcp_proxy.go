@@ -109,8 +109,6 @@ type MCPProxy struct {
 	// Redaction config: extra sensitive keys (admin-configured) merged with the
 	// built-in defaults, plus a per-connection "sensitive response" flag that
 	// suppresses persisting/broadcasting the response body entirely.
-	redactKeysMux      sync.RWMutex
-	extraRedactKeys    map[string]bool
 	sensitiveRespMux   sync.RWMutex
 	sensitiveResponses map[string]bool // connection_id → suppress response body
 }
@@ -146,7 +144,6 @@ func NewMCPProxy(
 		rdb:                rdb,
 		logger:             logger,
 		client:             &http.Client{Timeout: 15 * time.Second},
-		extraRedactKeys:    make(map[string]bool),
 		sensitiveResponses: make(map[string]bool),
 	}
 }
@@ -265,33 +262,14 @@ func (p *MCPProxy) authForConnection(connectionID string) *downstreamAuth {
 	return p.connAuth[connectionID]
 }
 
-// LoadRedactionConfig reads the admin-configured extra sensitive keys and the
 // per-connection "sensitive response" flags from Redis. Called at startup and
-// on config:updates. The extra keys are merged with the built-in defaults at
-// redaction time; the sensitive-response flags suppress persisting/broadcasting
-// a connection's response body entirely.
-func (p *MCPProxy) LoadRedactionConfig(ctx context.Context) {
+// on config:updates. A flagged connection's response body is suppressed from
+// the audit log and event stream entirely. Global extra redaction keys were
+// removed — redaction is now the built-in defaults plus per-tool key lists
+// (agp:tool_routing), so there is nothing left to load for key sets here.
+func (p *MCPProxy) LoadSensitiveResponses(ctx context.Context) {
 	if p.rdb == nil {
 		return
-	}
-
-	// Extra sensitive keys: agp:redaction_keys → {"keys": ["field_a", ...]}
-	if raw, err := p.rdb.Get(ctx, "agp:redaction_keys").Result(); err == nil && raw != "" {
-		var payload struct {
-			Keys []string `json:"keys"`
-		}
-		if json.Unmarshal([]byte(raw), &payload) == nil {
-			keys := make(map[string]bool, len(payload.Keys))
-			for _, k := range payload.Keys {
-				if k = strings.TrimSpace(strings.ToLower(k)); k != "" {
-					keys[k] = true
-				}
-			}
-			p.redactKeysMux.Lock()
-			p.extraRedactKeys = keys
-			p.redactKeysMux.Unlock()
-			p.logger.Info("loaded extra redaction keys", "count", len(keys))
-		}
 	}
 
 	// Sensitive-response flags: agp:sensitive_responses → {"conn_id": true, ...}
@@ -306,16 +284,11 @@ func (p *MCPProxy) LoadRedactionConfig(ctx context.Context) {
 	}
 }
 
-// sensitiveKeys returns the merged set of built-in + admin-configured sensitive
-// keys for redaction.
+// sensitiveKeys returns the built-in sensitive key set used for redaction.
+// Per-tool extras arrive via requestRedactKeys/responseRedactKeys.
 func (p *MCPProxy) sensitiveKeys() map[string]bool {
-	p.redactKeysMux.RLock()
-	defer p.redactKeysMux.RUnlock()
-	merged := make(map[string]bool, len(defaultSensitiveKeys)+len(p.extraRedactKeys))
+	merged := make(map[string]bool, len(defaultSensitiveKeys))
 	for k := range defaultSensitiveKeys {
-		merged[k] = true
-	}
-	for k := range p.extraRedactKeys {
 		merged[k] = true
 	}
 	return merged
@@ -570,7 +543,6 @@ func (p *MCPProxy) SubscribeConnectionUpdates(ctx context.Context) {
 			p.LoadResourceRouting(ctx)
 			p.LoadNativeTargets(ctx)
 			p.loadConnectionAuth(ctx)
-			p.LoadRedactionConfig(ctx)
 			continue
 		default:
 		}
@@ -626,14 +598,12 @@ func (p *MCPProxy) SubscribeConnectionUpdates(ctx context.Context) {
 					p.LoadResourceRouting(ctx)
 					p.LoadNativeTargets(ctx)
 					p.loadConnectionAuth(ctx)
-					p.LoadRedactionConfig(ctx)
 				case "tool":
 					// A tool's sensitive_response flag changed — reload the routing
 					// map (which carries the per-tool sensitive flag) so redaction
 					// applies immediately.
 					p.LoadToolRouting(ctx)
 				case "redaction":
-					p.LoadRedactionConfig(ctx)
 				}
 			}
 		}

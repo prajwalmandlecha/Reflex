@@ -547,17 +547,6 @@ export const api = {
   },
 
   // --- Redaction Settings ---
-  async getRedactionKeys(): Promise<{ keys: string[] }> {
-    return request<{ keys: string[] }>("/api/v1/redaction");
-  },
-
-  async updateRedactionKeys(keys: string[]): Promise<{ keys: string[] }> {
-    return request<{ keys: string[] }>("/api/v1/redaction", {
-      method: "PUT",
-      body: JSON.stringify({ keys }),
-    });
-  },
-
   // --- Metrics Snapshot ---
   async getMetricsSnapshot(): Promise<MetricsSnapshot> {
     return request<MetricsSnapshot>("/api/v1/metrics/snapshot");

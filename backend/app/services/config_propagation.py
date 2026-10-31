@@ -325,22 +325,6 @@ async def cache_bank_connections():
                 "sensitive_response": bool(r["sensitive_response"]),
             }
         await redis.set("agp:connections", json.dumps(mapping))
-
-
-@_non_fatal_cache
-async def cache_redaction_keys():
-    """Cache the admin-configured extra sensitive keys in Redis for the gateway."""
-    pool = get_pool()
-    redis = get_redis()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow("SELECT keys FROM redaction_keys WHERE id = 1")
-    keys = []
-    if row:
-        raw = row["keys"]
-        keys = json.loads(raw) if isinstance(raw, str) else (raw or [])
-    await redis.set("agp:redaction_keys", json.dumps({"keys": keys}))
-
-
 @_non_fatal_cache
 async def cache_sensitive_responses():
     """Cache the per-connection sensitive_response flags in Redis for the gateway."""

@@ -132,7 +132,7 @@ func main() {
 	mcpInterceptor.LoadResourceRouting(ctx)
 	mcpInterceptor.LoadNativeTargets(ctx)
 	mcpInterceptor.LoadConnectionAuth(ctx)
-	mcpInterceptor.LoadRedactionConfig(ctx)
+	mcpInterceptor.LoadSensitiveResponses(ctx)
 	go mcpInterceptor.SubscribeConnectionUpdates(ctx)
 
 	// --- Chi Router ---
