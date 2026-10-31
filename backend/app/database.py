@@ -92,10 +92,15 @@ async def init_db_schema():
         underlying_ops          JSONB DEFAULT '[]',
         exposed                 BOOLEAN DEFAULT true,
         sensitive_response      BOOLEAN DEFAULT false,
+        redact_request_keys     JSONB DEFAULT '[]',
+        redact_response_keys    JSONB DEFAULT '[]',
         created_at              TIMESTAMPTZ DEFAULT NOW()
     );
     -- Self-healing: add the sensitive_response column to existing tools tables.
     ALTER TABLE tools ADD COLUMN IF NOT EXISTS sensitive_response BOOLEAN DEFAULT false;
+    -- Self-healing: per-tool param-level redaction key lists (audit/stream only).
+    ALTER TABLE tools ADD COLUMN IF NOT EXISTS redact_request_keys JSONB DEFAULT '[]';
+    ALTER TABLE tools ADD COLUMN IF NOT EXISTS redact_response_keys JSONB DEFAULT '[]';
 
     -- MCP resources exposed by a native MCP bank connection (resources/list).
     CREATE TABLE IF NOT EXISTS resources (
@@ -199,6 +204,10 @@ async def init_db_schema():
     -- Self-healing: add the response_data column to existing audit_log tables
     -- created before this column existed (idempotent, no-op if already present).
     ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS response_data JSONB DEFAULT NULL;
+    -- Structured deny contract: which rule within the stage denied, and what
+    -- entity it attaches to (tool.param, counter key, agent/class id, policy).
+    ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS deny_rule VARCHAR(64) DEFAULT '';
+    ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS deny_ref VARCHAR(256) DEFAULT '';
 
     CREATE TABLE IF NOT EXISTS stop_events (
         id                      SERIAL PRIMARY KEY,

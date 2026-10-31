@@ -448,15 +448,18 @@ async def cache_tool_routing():
     redis = get_redis()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT name, bank_connection_id, sensitive_response FROM tools WHERE exposed = true"
+            "SELECT name, bank_connection_id, sensitive_response, redact_request_keys, redact_response_keys FROM tools WHERE exposed = true"
         )
-        mapping = {
-            r["name"]: {
+        mapping = {}
+        for r in rows:
+            req_keys = json.loads(r["redact_request_keys"]) if isinstance(r["redact_request_keys"], str) else (r["redact_request_keys"] or [])
+            resp_keys = json.loads(r["redact_response_keys"]) if isinstance(r["redact_response_keys"], str) else (r["redact_response_keys"] or [])
+            mapping[r["name"]] = {
                 "connection_id": r["bank_connection_id"],
                 "sensitive": bool(r["sensitive_response"]),
+                "redact_request": req_keys,
+                "redact_response": resp_keys,
             }
-            for r in rows
-        }
         await redis.set("agp:tool_routing", json.dumps(mapping))
 
 

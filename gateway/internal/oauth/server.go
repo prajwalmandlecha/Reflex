@@ -37,7 +37,6 @@ type Server struct {
 	logger          *slog.Logger
 }
 
-
 // NewServer creates a new OAuth 2.1 server handler with a Redis store.
 func NewServer(
 	rdb *redis.Client,
@@ -154,15 +153,15 @@ func (s *Server) HandleMetadata(w http.ResponseWriter, r *http.Request) {
 
 	meta := ServerMetadata{
 		Issuer:                            baseURL,
-		AuthorizationEndpoint:            baseURL + "/authorize",
-		TokenEndpoint:                    baseURL + "/token",
-		RegistrationEndpoint:             baseURL + "/register",
-		RevocationEndpoint:               baseURL + "/revoke",
+		AuthorizationEndpoint:             baseURL + "/authorize",
+		TokenEndpoint:                     baseURL + "/token",
+		RegistrationEndpoint:              baseURL + "/register",
+		RevocationEndpoint:                baseURL + "/revoke",
 		TokenEndpointAuthMethodsSupported: []string{"client_secret_basic", "client_secret_post", "none"},
 		GrantTypesSupported:               []string{"authorization_code", "client_credentials", "refresh_token"},
 		ResponseTypesSupported:            []string{"code"},
 		ScopesSupported:                   []string{"mcp"},
-		CodeChallengeMethodsSupported:     []string{"S256", "plain"},
+		CodeChallengeMethodsSupported:     []string{"S256"},
 		ServiceDocumentation:              "https://modelcontextprotocol.io",
 	}
 
@@ -349,7 +348,6 @@ type AuthorizePageData struct {
 	UserRole            string
 	Error               string
 }
-
 
 const authorizeHTML = `<!DOCTYPE html>
 <html lang="en">
@@ -706,7 +704,6 @@ const authorizeHTML = `<!DOCTYPE html>
 </body>
 </html>`
 
-
 // extractSessionUser extracts and validates any existing dashboard user session cookie or Bearer token.
 func (s *Server) extractSessionUser(r *http.Request) (string, string, bool) {
 	var tokenStr string
@@ -743,6 +740,22 @@ func (s *Server) HandleAuthorize(w http.ResponseWriter, r *http.Request) {
 	sendOAuthError(w, http.StatusMethodNotAllowed, "invalid_request", "method must be GET or POST")
 }
 
+// validateRedirectURI enforces exact-match against the client's registered
+// redirect_uris (RFC 6749 §3.1.2.3, OAuth 2.1). Authorization codes must never
+// be redirected to a URI the client did not register — that is the classic
+// authorization-code interception attack.
+func validateRedirectURI(client *OAuthClient, redirectURI string) bool {
+	if client == nil || redirectURI == "" {
+		return false
+	}
+	for _, registered := range client.RedirectURIs {
+		if registered == redirectURI {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 	clientID := r.URL.Query().Get("client_id")
 	if clientID == "" {
@@ -760,6 +773,12 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 	if redirectURI == "" && len(client.RedirectURIs) > 0 {
 		redirectURI = client.RedirectURIs[0]
 	}
+	// Fail closed: an unregistered redirect_uri must not even reach the
+	// consent form (the form posts it back for the code redirect).
+	if !validateRedirectURI(client, redirectURI) {
+		sendOAuthError(w, http.StatusBadRequest, "invalid_request", "redirect_uri missing or not registered for this client")
+		return
+	}
 
 	responseType := r.URL.Query().Get("response_type")
 	if responseType != "code" {
@@ -771,6 +790,11 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 	codeChallengeMethod := r.URL.Query().Get("code_challenge_method")
 	if codeChallengeMethod == "" {
 		codeChallengeMethod = "S256"
+	}
+	// OAuth 2.1: PKCE with S256 is REQUIRED for the authorization code grant.
+	if codeChallenge == "" || codeChallengeMethod != "S256" {
+		sendOAuthError(w, http.StatusBadRequest, "invalid_request", "PKCE required: code_challenge with code_challenge_method=S256")
+		return
 	}
 
 	state := r.URL.Query().Get("state")
@@ -832,6 +856,25 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 	codeChallengeMethod := r.FormValue("code_challenge_method")
 	scope := r.FormValue("scope")
 
+	// Validate client + redirect_uri BEFORE anything else — including the deny
+	// branch, which redirects (an unvalidated URI there is an open redirect).
+	client, err := s.store.GetClient(r.Context(), clientID)
+	if err != nil || client == nil {
+		sendOAuthError(w, http.StatusUnauthorized, "invalid_client", "unknown client_id")
+		return
+	}
+	if !validateRedirectURI(client, redirectURI) {
+		sendOAuthError(w, http.StatusBadRequest, "invalid_request", "redirect_uri missing or not registered for this client")
+		return
+	}
+	// OAuth 2.1: the authorization request must carry an S256 PKCE challenge.
+	// The POST fields come from the rendered consent form, but a crafted POST
+	// could drop them — validate server-side.
+	if codeChallenge == "" || codeChallengeMethod != "S256" {
+		sendOAuthError(w, http.StatusBadRequest, "invalid_request", "PKCE required: code_challenge with code_challenge_method=S256")
+		return
+	}
+
 	if action == "deny" {
 		sep := "?"
 		if strings.Contains(redirectURI, "?") {
@@ -873,12 +916,11 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 				Scope:               scope,
 				AgentID:             agentID,
 				AgentInstances:      s.getActiveAgentInstances(r.Context()),
-				Error:               "Invalid email or password. Use demo accounts (e.g. operator@reflex.local / operator123).",
+				Error:               "Invalid email or password.",
 			})
 			return
 		}
 	}
-
 
 	if agentID == "" {
 		agentID = "custom-agent"
@@ -953,14 +995,20 @@ func (s *Server) authenticateUser(ctx context.Context, email, password string) (
 							Role string `json:"role"`
 						} `json:"user"`
 					}
-					if err := json.NewDecoder(resp.Body).Decode(&result); err == nil {
-						role := result.User.Role
-						if role == "" {
-							role = "operator"
-						}
-						return true, role, nil
+					if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+						// Fail closed: a 200 we cannot decode is not a
+						// successful login. Granting a default role here would
+						// authenticate agents on a misconfigured backend.
+						s.logger.Error("backend login returned 200 with undecodable body — failing closed", "error", err)
+						return false, "", fmt.Errorf("backend login response undecodable")
 					}
-					return true, "operator", nil
+					role := result.User.Role
+					if role == "" {
+						// Authenticated but role missing: treat as the least
+						// privileged role rather than failing (backend owns roles).
+						role = "auditor"
+					}
+					return true, role, nil
 				}
 			}
 		}
@@ -1112,26 +1160,22 @@ func (s *Server) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Verify PKCE
-	if record.CodeChallenge != "" {
-		if req.CodeVerifier == "" {
-			sendOAuthError(w, http.StatusBadRequest, "invalid_grant", "missing code_verifier (PKCE required)")
-			return
-		}
-
-		if record.CodeChallengeMethod == "S256" || record.CodeChallengeMethod == "" {
-			sum := sha256.Sum256([]byte(req.CodeVerifier))
-			computedChallenge := base64.RawURLEncoding.EncodeToString(sum[:])
-			if !hmac.Equal([]byte(computedChallenge), []byte(record.CodeChallenge)) {
-				sendOAuthError(w, http.StatusBadRequest, "invalid_grant", "PKCE code_verifier verification failed")
-				return
-			}
-		} else if record.CodeChallengeMethod == "plain" {
-			if !hmac.Equal([]byte(req.CodeVerifier), []byte(record.CodeChallenge)) {
-				sendOAuthError(w, http.StatusBadRequest, "invalid_grant", "PKCE code_verifier verification failed")
-				return
-			}
-		}
+	// Verify PKCE. OAuth 2.1: every authorization code carries an S256
+	// challenge (enforced at issuance) — reject anything else here too so a
+	// challenge-less record can never be exchanged.
+	if record.CodeChallenge == "" || record.CodeChallengeMethod != "S256" {
+		sendOAuthError(w, http.StatusBadRequest, "invalid_grant", "authorization code was not issued with S256 PKCE")
+		return
+	}
+	if req.CodeVerifier == "" {
+		sendOAuthError(w, http.StatusBadRequest, "invalid_grant", "missing code_verifier (PKCE required)")
+		return
+	}
+	sum := sha256.Sum256([]byte(req.CodeVerifier))
+	computedChallenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	if !hmac.Equal([]byte(computedChallenge), []byte(record.CodeChallenge)) {
+		sendOAuthError(w, http.StatusBadRequest, "invalid_grant", "PKCE code_verifier verification failed")
+		return
 	}
 
 	// Mint Access Token JWT

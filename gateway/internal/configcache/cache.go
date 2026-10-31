@@ -37,12 +37,13 @@ type AgentConfig struct {
 // ConfigCache manages agent configurations with atomic in-memory reads,
 // Redis pub/sub invalidations, and Backend REST fallbacks.
 type ConfigCache struct {
-	agents     sync.Map // agentID -> *cachedConfig
-	rdb        *redis.Client
-	backendURL string
-	logger     *slog.Logger
-	client     *http.Client
-	ttl        time.Duration
+	agents        sync.Map // agentID -> *cachedConfig
+	rdb           *redis.Client
+	backendURL    string
+	internalToken string
+	logger        *slog.Logger
+	client        *http.Client
+	ttl           time.Duration
 }
 
 // cachedConfig wraps an AgentConfig with its in-memory expiry so a missed
@@ -53,19 +54,21 @@ type cachedConfig struct {
 }
 
 // New creates a new ConfigCache instance and starts the Redis pub/sub listener.
-func New(ctx context.Context, rdb *redis.Client, backendURL string, logger *slog.Logger) *ConfigCache {
-	return NewWithTTL(ctx, rdb, backendURL, logger, 30*time.Second)
+func New(ctx context.Context, rdb *redis.Client, backendURL, internalToken string, logger *slog.Logger) *ConfigCache {
+	return NewWithTTL(ctx, rdb, backendURL, internalToken, logger, 30*time.Second)
 }
 
 // NewWithTTL is New with a configurable in-memory TTL. A TTL of 0 disables
-// expiry (entries live until invalidated by pub/sub).
-func NewWithTTL(ctx context.Context, rdb *redis.Client, backendURL string, logger *slog.Logger, ttl time.Duration) *ConfigCache {
+// expiry (entries live until invalidated by pub/sub). internalToken is sent as
+// X-Internal-Token on backend fallback calls (empty = no header).
+func NewWithTTL(ctx context.Context, rdb *redis.Client, backendURL, internalToken string, logger *slog.Logger, ttl time.Duration) *ConfigCache {
 	c := &ConfigCache{
-		rdb:        rdb,
-		backendURL: backendURL,
-		logger:     logger,
-		client:     &http.Client{Timeout: 3 * time.Second},
-		ttl:        ttl,
+		rdb:           rdb,
+		backendURL:    backendURL,
+		internalToken: internalToken,
+		logger:        logger,
+		client:        &http.Client{Timeout: 3 * time.Second},
+		ttl:           ttl,
 	}
 
 	go c.subscribeUpdates(ctx)
@@ -131,6 +134,9 @@ func (c *ConfigCache) fetchFromBackend(ctx context.Context, agentID string) (*Ag
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
+	}
+	if c.internalToken != "" {
+		req.Header.Set("X-Internal-Token", c.internalToken)
 	}
 
 	resp, err := c.client.Do(req)

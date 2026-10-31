@@ -216,7 +216,8 @@ func (p *MCPProxy) handleOpenAPIRequest(
 		toolName, _ := params["name"].(string)
 		args, _ := params["arguments"].(map[string]any)
 
-		allowed, denyStage, reason, timings, committedEntries := p.governCall(r.Context(), callKindTool, agentID, classID, agentKind, toolName, allowedTools, agentCfg, args)
+		allowed, deny, timings, committedEntries := p.governCall(r.Context(), callKindTool, agentID, classID, agentKind, toolName, allowedTools, agentCfg, args)
+		denyStage, denyRule, denyRef, reason := denyFields(deny)
 
 		downstreamStart := time.Now()
 		var mcpResult map[string]any
@@ -284,6 +285,8 @@ func (p *MCPProxy) handleOpenAPIRequest(
 			serviceName:  serviceName,
 			allowed:      allowed,
 			denyStage:    denyStage,
+			denyRule:     denyRule,
+			denyRef:      denyRef,
 			reason:       reason,
 			timings:      timings,
 			downstreamMs: downstreamMs,

@@ -32,6 +32,16 @@ if settings.jwt_secret == "dev-secret-2026" and settings.agp_env != "dev":
     )
     raise SystemExit(1)
 
+# /internal endpoints authenticate gateway calls with this shared secret. An
+# empty token leaves the gateway config fallback open — refuse in prod.
+if not settings.internal_api_token and settings.agp_env != "dev":
+    logger.error(
+        "Refusing to start: INTERNAL_API_TOKEN is not set. "
+        "The gateway->backend /internal/config fallback would be unauthenticated. "
+        "Set INTERNAL_API_TOKEN in .env (same value on the gateway) or set AGP_ENV=dev."
+    )
+    raise SystemExit(1)
+
 
 
 @asynccontextmanager

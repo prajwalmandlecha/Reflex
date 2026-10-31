@@ -14,6 +14,16 @@ import {
   ArrowRight,
 } from "lucide-react";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Sheet,
   SheetContent,
   SheetHeader,
@@ -54,6 +64,7 @@ export function VersionTimeline({
   const [diffResult, setDiffResult] = useState<GuardrailDiff | null>(null);
   const [diffingVersion, setDiffingVersion] = useState<GuardrailVersion | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<GuardrailVersion | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -92,13 +103,6 @@ export function VersionTimeline({
   };
 
   const handleRestore = async (versionId: number) => {
-    if (
-      !confirm(
-        "Are you sure you want to restore this configuration? This will create a new version snapshot."
-      )
-    ) {
-      return;
-    }
     setRestoring(true);
     try {
       await api.restoreGuardrailVersion(versionId);
@@ -214,7 +218,7 @@ export function VersionTimeline({
                                 variant="ghost"
                                 size="sm"
                                 disabled={restoring}
-                                onClick={() => handleRestore(v.id)}
+                                onClick={() => setPendingRestore(v)}
                                 className="h-7 px-2 font-mono text-xs text-amber-400 hover:text-amber-300 hover:bg-amber-950/20 ml-auto"
                               >
                                 <RotateCcw className="mr-1 h-3 w-3" />
@@ -301,8 +305,39 @@ export function VersionTimeline({
           </DialogContent>
         </Dialog>
       )}
+      {/* Restore confirmation — replaces window.confirm */}
+      <AlertDialog open={!!pendingRestore} onOpenChange={(open) => !open && setPendingRestore(null)}>
+        <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-mono text-sm uppercase tracking-widest text-accent">
+              Restore guardrail v{pendingRestore?.version}?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="font-sans text-xs text-ink-secondary">
+              This creates a new version snapshot from v{pendingRestore?.version} and redeploys it to the
+              gateway. The current live configuration is preserved as a version, so this is reversible.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="border-white/[0.08] bg-transparent font-mono text-xs text-ink-secondary hover:bg-white/[0.04] hover:text-white">
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-accent font-mono text-xs text-white hover:bg-accent/90"
+              onClick={async () => {
+                if (!pendingRestore) return;
+                const versionId = pendingRestore.id;
+                setPendingRestore(null);
+                await handleRestore(versionId);
+              }}
+            >
+              Restore
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
+
 
 export { VersionTimeline as VersionTimelineDrawer };

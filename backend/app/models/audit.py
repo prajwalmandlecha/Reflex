@@ -25,6 +25,8 @@ class AuditLogResponse(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     decision: str  # 'allow', 'deny'
     deny_stage: str = ""
+    deny_rule: str = ""
+    deny_ref: str = ""
     reason: str = ""
     total_latency_ms: float = 0.0
     killswitch_latency_ms: float = 0.0

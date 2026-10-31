@@ -26,8 +26,10 @@ type Entry struct {
 	BankConnectionID     string         `json:"bank_connection_id"`
 	Params               map[string]any `json:"params"`
 	ResponseData         any            `json:"response_data,omitempty"`
-	Decision             string         `json:"decision"`   // "allow" or "deny"
-	DenyStage            string         `json:"deny_stage"` // "killswitch", "constraint", "policy", "spend"
+	Decision             string         `json:"decision"`            // "allow" or "deny"
+	DenyStage            string         `json:"deny_stage"`          // "killswitch", "constraint", "policy", "spend"
+	DenyRule             string         `json:"deny_rule,omitempty"` // structured deny contract: rule within the stage
+	DenyRef              string         `json:"deny_ref,omitempty"`  // structured deny contract: entity the rule attaches to
 	Reason               string         `json:"reason"`
 	TotalLatencyMs       float64        `json:"total_latency_ms"`
 	KillswitchLatencyMs  float64        `json:"killswitch_latency_ms"`
@@ -226,6 +228,8 @@ func (l *Logger) writeBatch(ctx context.Context, entries []*Entry) error {
 			ResponseData:         responseJSON,
 			Decision:             e.Decision,
 			DenyStage:            pgtype.Text{String: e.DenyStage, Valid: e.DenyStage != ""},
+			DenyRule:             pgtype.Text{String: e.DenyRule, Valid: e.DenyRule != ""},
+			DenyRef:              pgtype.Text{String: e.DenyRef, Valid: e.DenyRef != ""},
 			Reason:               pgtype.Text{String: e.Reason, Valid: e.Reason != ""},
 			TotalLatencyMs:       pgtype.Float8{Float64: e.TotalLatencyMs, Valid: true},
 			KillswitchLatencyMs:  pgtype.Float8{Float64: e.KillswitchLatencyMs, Valid: true},

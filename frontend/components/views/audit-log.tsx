@@ -301,6 +301,15 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                         </span>
                       </td>
                       <td className="max-w-[300px] px-4 py-2 font-sans text-[11px] text-ink-secondary">
+                        {entry.deny_rule && (
+                          <span
+                            className="mr-1.5 inline-block rounded border border-white/[0.08] bg-white/[0.03] px-1 py-0.5 font-mono text-[9px] uppercase tracking-wider text-ink-secondary"
+                            title={`Deny rule${entry.deny_ref ? ` — ref: ${entry.deny_ref}` : ''}`}
+                          >
+                            {entry.denyStage || 'deny'}
+                            {entry.deny_rule ? ` · ${entry.deny_rule}` : ''}
+                          </span>
+                        )}
                         {entry.reason}
                         {entry.oldValue && entry.newValue && (
                           <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px]">

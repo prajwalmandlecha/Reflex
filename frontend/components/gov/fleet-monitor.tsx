@@ -58,7 +58,7 @@ export function FleetMonitor({
   const revokedCount = instances.filter((i) => i.status === 'revoked').length;
   const killedCount = instances.filter((i) => i.status === 'killed').length;
   const degradedCount = instances.filter((i) => i.degraded).length;
-  const recentDenies = activityFeed.filter((e) => e.decision === 'deny').length;
+  const hasTraffic = throughputData.some((b) => b.allow > 0 || b.deny > 0);
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -89,36 +89,49 @@ export function FleetMonitor({
             </div>
           </div>
         </div>
-        <ResponsiveContainer width="100%" height={160}>
-          <AreaChart data={throughputData} margin={{ top: 4, right: 4, bottom: 0, left: -20 }}>
-            <defs>
-              <linearGradient id="grad-allow" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#3DDC84" stopOpacity={0.3} />
-                <stop offset="100%" stopColor="#3DDC84" stopOpacity={0} />
-              </linearGradient>
-              <linearGradient id="grad-deny" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#E5484D" stopOpacity={0.25} />
-                <stop offset="100%" stopColor="#E5484D" stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid strokeDasharray="2 4" stroke="rgba(255,255,255,0.04)" vertical={false} />
-            <XAxis dataKey="time" tick={{ fontSize: 9, fill: '#8B96A3', fontFamily: 'IBM Plex Mono' }} axisLine={false} tickLine={false} interval={6} />
-            <YAxis tick={{ fontSize: 9, fill: '#8B96A3', fontFamily: 'IBM Plex Mono' }} axisLine={false} tickLine={false} width={28} />
-            <Tooltip
-              contentStyle={{
-                background: 'rgba(18, 26, 36, 0.9)',
-                border: '1px solid rgba(255,255,255,0.1)',
-                borderRadius: '12px',
-                fontFamily: 'IBM Plex Mono',
-                fontSize: '11px',
-                backdropFilter: 'blur(12px)',
-              }}
-              labelStyle={{ color: '#8B96A3' }}
-            />
-            <Area type="monotone" dataKey="allow" stroke="#3DDC84" strokeWidth={1.5} fill="url(#grad-allow)" />
-            <Area type="monotone" dataKey="deny" stroke="#E5484D" strokeWidth={1.5} fill="url(#grad-deny)" />
-          </AreaChart>
-        </ResponsiveContainer>
+        <div className="relative">
+          <ResponsiveContainer width="100%" height={160}>
+            <AreaChart data={throughputData} margin={{ top: 4, right: 4, bottom: 0, left: -20 }}>
+              <defs>
+                <linearGradient id="grad-allow" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#3DDC84" stopOpacity={0.3} />
+                  <stop offset="100%" stopColor="#3DDC84" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="grad-deny" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#E5484D" stopOpacity={0.25} />
+                  <stop offset="100%" stopColor="#E5484D" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="2 4" stroke="rgba(255,255,255,0.04)" vertical={false} />
+              <XAxis dataKey="time" tick={{ fontSize: 9, fill: '#8B96A3', fontFamily: 'IBM Plex Mono' }} axisLine={false} tickLine={false} interval={6} />
+              <YAxis tick={{ fontSize: 9, fill: '#8B96A3', fontFamily: 'IBM Plex Mono' }} axisLine={false} tickLine={false} width={28} allowDecimals={false} />
+              <Tooltip
+                contentStyle={{
+                  background: 'rgba(18, 26, 36, 0.9)',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  borderRadius: '12px',
+                  fontFamily: 'IBM Plex Mono',
+                  fontSize: '11px',
+                  backdropFilter: 'blur(12px)',
+                }}
+                labelStyle={{ color: '#8B96A3' }}
+              />
+              <Area type="monotone" dataKey="allow" stroke="#3DDC84" strokeWidth={1.5} fill="url(#grad-allow)" />
+              <Area type="monotone" dataKey="deny" stroke="#E5484D" strokeWidth={1.5} fill="url(#grad-deny)" />
+            </AreaChart>
+          </ResponsiveContainer>
+          {/* Idle state: a flat zero line reads as broken — label it instead */}
+          {!hasTraffic && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-bg-deep/40">
+              <p className="font-mono text-[11px] uppercase tracking-widest text-ink-secondary">
+                No traffic in the last 5 minutes
+              </p>
+              <p className="font-mono text-[10px] text-ink-secondary/60">
+                Allow / deny volume appears here as agents call the gateway
+              </p>
+            </div>
+          )}
+        </div>
 
 
       </div>
@@ -126,36 +139,32 @@ export function FleetMonitor({
       {/* Live metrics + agent grid */}
       <div className="flex flex-col gap-4">
         {/* Quick metrics */}
-        <div className="grid grid-cols-2 gap-3">
-          <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
-            <div className="flex items-center gap-1.5">
-              <Zap className="h-3 w-3 text-signal-healthy" />
-              <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Active</span>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
+              <div className="flex items-center gap-1.5">
+                <Zap className="h-3 w-3 text-signal-healthy" />
+                <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Active</span>
+              </div>
+              <span className="font-mono text-xl text-signal-healthy tabular">{activeCount}</span>
             </div>
-            <span className="font-mono text-xl text-signal-healthy tabular">{activeCount}</span>
-          </div>
-          <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
-            <div className="flex items-center gap-1.5">
-              <AlertTriangle className="h-3 w-3 text-signal-caution" />
-              <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Revoked</span>
+            <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
+              <div className="flex items-center gap-1.5">
+                <AlertTriangle className="h-3 w-3 text-signal-caution" />
+                <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Revoked</span>
+              </div>
+              <span className="font-mono text-xl text-signal-caution tabular">{revokedCount}</span>
             </div>
-            <span className="font-mono text-xl text-signal-caution tabular">{revokedCount}</span>
+            <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Killed</span>
+              <span className="font-mono text-xl text-signal-stopped tabular">{killedCount}</span>
+            </div>
+            <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Degraded</span>
+              <span className={cn('font-mono text-xl tabular', degradedCount > 0 ? 'text-signal-caution' : 'text-ink-secondary')}>
+                {degradedCount}
+              </span>
+            </div>
           </div>
-          <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
-            <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Killed</span>
-            <span className="font-mono text-xl text-signal-stopped tabular">{killedCount}</span>
-          </div>
-          <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
-            <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Degraded</span>
-            <span className={cn('font-mono text-xl tabular', degradedCount > 0 ? 'text-signal-caution' : 'text-ink-secondary')}>
-              {degradedCount}
-            </span>
-          </div>
-          <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
-            <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Denies</span>
-            <span className="font-mono text-xl text-ink-primary tabular">{recentDenies}</span>
-          </div>
-        </div>
 
         {/* Agent grid */}
         <div className="glass glass-edge relative flex flex-col rounded-2xl">

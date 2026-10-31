@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # Gateway
     gateway_url: str = "http://localhost:8080"
 
+    # Shared secret for service-to-service calls from the gateway
+    # (e.g. GET /internal/config/{agent_id} on Redis cache miss). When empty,
+    # /internal endpoints reject all requests outside dev mode.
+    internal_api_token: str = ""
+
     # Encryption
     fernet_key: str = ""  # required for credential encryption
 

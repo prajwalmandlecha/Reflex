@@ -97,6 +97,9 @@ func (p *MCPProxy) sendErrorResponse(w http.ResponseWriter, r *http.Request, req
 	}
 }
 
+// sendJSONRPCError writes a JSON-RPC protocol-level error (e.g.
+// -32700 Parse error, -32601 Method not found) — see the definition above.
+
 // extractIdentity authenticates the caller. A valid Bearer JWT is REQUIRED;
 // identity is derived solely from the validated token claims.
 func (p *MCPProxy) extractIdentity(r *http.Request) (string, string, error) {

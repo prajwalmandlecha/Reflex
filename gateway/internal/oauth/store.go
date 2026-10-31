@@ -34,7 +34,6 @@ type TokenStore interface {
 	RevokeToken(ctx context.Context, rawToken string) error
 }
 
-
 // HashValue computes a SHA-256 hex string of a secret or token.
 func HashValue(val string) string {
 	sum := sha256.Sum256([]byte(val))
@@ -330,4 +329,3 @@ func (m *MemoryStore) RevokeToken(ctx context.Context, rawToken string) error {
 	delete(m.refreshExpAt, tokenHash)
 	return nil
 }
-

@@ -6,17 +6,17 @@ import "time"
 
 // ServerMetadata represents the RFC 8414 Authorization Server Metadata.
 type ServerMetadata struct {
-	Issuer                                string   `json:"issuer"`
-	AuthorizationEndpoint                 string   `json:"authorization_endpoint,omitempty"`
-	TokenEndpoint                         string   `json:"token_endpoint"`
-	RegistrationEndpoint                  string   `json:"registration_endpoint,omitempty"`
-	RevocationEndpoint                    string   `json:"revocation_endpoint,omitempty"`
-	TokenEndpointAuthMethodsSupported     []string `json:"token_endpoint_auth_methods_supported"`
-	GrantTypesSupported                   []string `json:"grant_types_supported"`
-	ResponseTypesSupported                []string `json:"response_types_supported"`
-	ScopesSupported                       []string `json:"scopes_supported,omitempty"`
-	CodeChallengeMethodsSupported         []string `json:"code_challenge_methods_supported,omitempty"`
-	ServiceDocumentation                  string   `json:"service_documentation,omitempty"`
+	Issuer                            string   `json:"issuer"`
+	AuthorizationEndpoint             string   `json:"authorization_endpoint,omitempty"`
+	TokenEndpoint                     string   `json:"token_endpoint"`
+	RegistrationEndpoint              string   `json:"registration_endpoint,omitempty"`
+	RevocationEndpoint                string   `json:"revocation_endpoint,omitempty"`
+	TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported"`
+	GrantTypesSupported               []string `json:"grant_types_supported"`
+	ResponseTypesSupported            []string `json:"response_types_supported"`
+	ScopesSupported                   []string `json:"scopes_supported,omitempty"`
+	CodeChallengeMethodsSupported     []string `json:"code_challenge_methods_supported,omitempty"`
+	ServiceDocumentation              string   `json:"service_documentation,omitempty"`
 }
 
 // ClientRegistrationRequest represents an RFC 7591 Dynamic Client Registration request.
@@ -127,5 +127,3 @@ type AgentInstanceOption struct {
 	ID        string `json:"id"`
 	ClassName string `json:"class_name"`
 }
-
-

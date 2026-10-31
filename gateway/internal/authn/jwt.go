@@ -114,4 +114,3 @@ func (m *JWTManager) ValidateUserSession(tokenString string) (*UserSessionClaims
 
 	return claims, nil
 }
-

@@ -40,6 +40,8 @@ def _compute_entry_hash(prev_hash: str, row) -> str:
         "action": row["action"],
         "decision": row["decision"],
         "deny_stage": row["deny_stage"] or "",
+        "deny_rule": row["deny_rule"] or "",
+        "deny_ref": row["deny_ref"] or "",
         "governance_overhead_ms": row["governance_overhead_ms"] or 0.0,
         "reason": row["reason"] or "",
     }
@@ -103,6 +105,8 @@ async def list_audit_log(
             params=p,
             decision=r["decision"],
             deny_stage=r["deny_stage"] or "",
+            deny_rule=r["deny_rule"] or "",
+            deny_ref=r["deny_ref"] or "",
             reason=r["reason"] or "",
             total_latency_ms=r["total_latency_ms"] or 0.0,
             killswitch_latency_ms=r["killswitch_latency_ms"] or 0.0,

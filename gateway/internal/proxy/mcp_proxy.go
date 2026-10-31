@@ -61,6 +61,8 @@ type GovernanceEvent struct {
 	Tool         string             `json:"tool"`
 	Decision     string             `json:"decision"`
 	DenyStage    string             `json:"deny_stage"`
+	DenyRule     string             `json:"deny_rule,omitempty"`
+	DenyRef      string             `json:"deny_ref,omitempty"`
 	Reason       string             `json:"reason"`
 	ResponseData any                `json:"response_data,omitempty"`
 	Latency      map[string]float64 `json:"latency"`
@@ -333,12 +335,41 @@ func (p *MCPProxy) isSensitiveResponse(connectionID string) bool {
 // redactForStorage applies the full redaction policy to a value destined for
 // the audit log or event stream. If the tool (or its owning connection) is
 // flagged sensitive, the response body is replaced with a summary stub;
-// otherwise it is recursively key-redacted.
+// otherwise it is recursively key-redacted with the global keys UNION the
+// tool's per-param redact_response keys.
 func (p *MCPProxy) redactForStorage(connectionID, toolName string, v any) any {
 	if p.isToolSensitive(toolName) || p.isSensitiveResponse(connectionID) {
 		return map[string]any{"redacted": true, "reason": "sensitive response suppressed"}
 	}
-	return redactValue(v, p.sensitiveKeys())
+	return redactValue(v, p.responseRedactKeys(toolName))
+}
+
+// responseRedactKeys returns global sensitive keys merged with the tool's
+// per-param response redaction list.
+func (p *MCPProxy) responseRedactKeys(toolName string) map[string]bool {
+	merged := p.sensitiveKeys()
+	p.toolRoutingMux.RLock()
+	defer p.toolRoutingMux.RUnlock()
+	if e, ok := p.toolRouting[toolName]; ok {
+		for _, k := range e.RedactResponse {
+			merged[strings.ToLower(k)] = true
+		}
+	}
+	return merged
+}
+
+// requestRedactKeys returns global sensitive keys merged with the tool's
+// per-param request redaction list.
+func (p *MCPProxy) requestRedactKeys(toolName string) map[string]bool {
+	merged := p.sensitiveKeys()
+	p.toolRoutingMux.RLock()
+	defer p.toolRoutingMux.RUnlock()
+	if e, ok := p.toolRouting[toolName]; ok {
+		for _, k := range e.RedactRequest {
+			merged[strings.ToLower(k)] = true
+		}
+	}
+	return merged
 }
 
 // LoadNativeTargets rebuilds the native-MCP target map exclusively from
@@ -396,8 +427,10 @@ func (p *MCPProxy) rangeTargets(fn func(svcName, targetBaseURL string)) {
 // backend under agp:tool_routing. The gateway uses it both to route tools/call
 // to the correct downstream and to decide per-tool response redaction.
 type toolRouteEntry struct {
-	ConnectionID string `json:"connection_id"`
-	Sensitive    bool   `json:"sensitive"`
+	ConnectionID   string   `json:"connection_id"`
+	Sensitive      bool     `json:"sensitive"`
+	RedactRequest  []string `json:"redact_request,omitempty"`  // keys scrubbed from logged/streamed request params
+	RedactResponse []string `json:"redact_response,omitempty"` // keys scrubbed from logged/streamed response bodies
 }
 
 // LoadToolRouting reads the tool_name → {connection_id, sensitive} mapping from
@@ -420,7 +453,13 @@ func (p *MCPProxy) LoadToolRouting(ctx context.Context) {
 	p.toolRoutingMux.Lock()
 	p.toolRouting = mapping
 	p.toolRoutingMux.Unlock()
-	p.logger.Info("loaded tool routing map", "count", len(mapping))
+	redactCount := 0
+	for _, e := range mapping {
+		if len(e.RedactRequest) > 0 || len(e.RedactResponse) > 0 {
+			redactCount++
+		}
+	}
+	p.logger.Info("loaded tool routing map", "count", len(mapping), "tools_with_redact_keys", redactCount)
 }
 
 // resolveServiceForTool returns the connection_id that owns the given tool.
@@ -513,10 +552,26 @@ func (p *MCPProxy) SubscribeConnectionUpdates(ctx context.Context) {
 	streamName := "agp:config:stream"
 	lastID := "$"
 
+	// Periodic self-heal: the gateway may boot before the backend has
+	// populated Redis (compose starts containers concurrently), leaving
+	// routing/targets empty until the NEXT config event. Re-converge on a
+	// timer so a stale/empty cache resolves within one interval.
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-ticker.C:
+			p.LoadOpenAPISpecs(ctx)
+			p.LoadToolRouting(ctx)
+			p.LoadPromptRouting(ctx)
+			p.LoadResourceRouting(ctx)
+			p.LoadNativeTargets(ctx)
+			p.loadConnectionAuth(ctx)
+			p.LoadRedactionConfig(ctx)
+			continue
 		default:
 		}
 
@@ -616,7 +671,6 @@ func (p *MCPProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-
 	// Step 2: Fetch Agent Config from ConfigCache (Redis with Backend fallback)
 	agentCfg := p.configCache.Get(r.Context(), agentID)
 	classID := agentCfg.ClassID
@@ -636,20 +690,41 @@ func (p *MCPProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Bound request size: MCP JSON-RPC payloads are small; anything larger is
+	// abusive (memory-amplification DoS on a financial proxy).
+	const maxMCPRequestBodyBytes = 1 << 20 // 1 MiB
+	r.Body = http.MaxBytesReader(w, r.Body, maxMCPRequestBodyBytes)
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		p.logger.Warn("request body rejected (size limit or read error)", "agent_id", agentID, "error", err)
+		http.Error(w, "bad request: body too large or unreadable", http.StatusBadRequest)
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 
 	var rpcReq map[string]any
 	if len(bodyBytes) > 0 {
-		_ = json.Unmarshal(bodyBytes, &rpcReq)
+		if err := json.Unmarshal(bodyBytes, &rpcReq); err != nil {
+			// Fail closed: an unparseable body must never be forwarded to a
+			// downstream (it would bypass the entire governance gauntlet).
+			p.logger.Warn("request body is not valid JSON", "agent_id", agentID, "error", err)
+			p.sendJSONRPCError(w, r, nil, -32700, "Parse error: request body is not valid JSON")
+			return
+		}
+	}
+	if rpcReq == nil {
+		p.sendJSONRPCError(w, r, nil, -32600, "Invalid Request: empty body")
+		return
 	}
 
 	method, _ := rpcReq["method"].(string)
 	reqID := rpcReq["id"]
+
+	// A request must have a method. Fail closed on anything else.
+	if method == "" {
+		p.sendJSONRPCError(w, r, reqID, -32600, "Invalid Request: missing method")
+		return
+	}
 
 	// JSON-RPC notifications (no "id" field) must receive 202 Accepted per MCP spec.
 	// VS Code's MCP client logs "Unexpected 200 response" for notifications that
@@ -657,6 +732,19 @@ func (p *MCPProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if reqID == nil && method != "" && strings.HasPrefix(method, "notifications/") {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	// Default-deny ALLOWLIST — checked before routing so an unknown method can
+	// never reach target resolution or a downstream. Everything forwarded from
+	// here on is governed (killswitch → constraints → OPA → spend → audit).
+	switch method {
+	case "initialize", "ping", "tools/list", "tools/call",
+		"resources/list", "resources/read", "prompts/list", "prompts/get":
+		// governed below
+	default:
+		p.logger.Warn("request blocked: method not governed by the gateway", "agent_id", agentID, "method", method)
+		p.sendJSONRPCError(w, r, reqID, -32601, fmt.Sprintf("Method %q is not governed by Reflex and is therefore not allowed", method))
 		return
 	}
 
@@ -771,8 +859,23 @@ func (p *MCPProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Resolve target URL from service name (lock-safe; hot-reloadable)
 	targetURL, ok := p.getTarget(serviceName)
 	if !ok {
+		// Audit the denial: a governed call that cannot reach its target is
+		// still a governance decision and must leave a trace.
 		p.logger.Warn("no downstream target configured for service", "service", serviceName, "agent_id", agentID)
-		p.sendErrorResponse(w, r, reqID, fmt.Sprintf("no downstream MCP target configured for service %q — register a bank connection via the Control Center", serviceName))
+		reason := fmt.Sprintf("no downstream MCP target configured for service %q — register a bank connection via the Control Center", serviceName)
+		p.recordOutcome(r.Context(), &outcomeParams{
+			agentID:    agentID,
+			classID:    classID,
+			actionName: method,
+			allowed:    false,
+			denyStage:  "constraint",
+			denyRule:   "no_target_for_service",
+			denyRef:    serviceName,
+			reason:     reason,
+			timings:    GovernanceTimings{GovernanceTotal: ms(time.Since(reqStart))},
+			totalMs:    ms(time.Since(reqStart)),
+		})
+		p.sendErrorResponse(w, r, reqID, reason)
 		return
 	}
 
@@ -789,7 +892,10 @@ func (p *MCPProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p.proxyToTarget(w, r, targetURL, bodyBytes, serviceName)
+	// Unreachable: the allowlist above guarantees only governed methods with
+	// handlers below ever reach this point, and every branch returns.
+	p.logger.Warn("request fell through dispatch without a handler", "agent_id", agentID, "method", method)
+	p.sendJSONRPCError(w, r, reqID, -32603, "Internal error: no handler for governed method")
 }
 
 // handleToolsCall processes an MCP tools/call request through the governance
@@ -806,7 +912,8 @@ func (p *MCPProxy) handleToolsCall(
 	toolName, _ := params["name"].(string)
 	args, _ := params["arguments"].(map[string]any)
 
-	allowed, denyStage, reason, timings, committedEntries := p.governCall(r.Context(), callKindTool, agentID, classID, agentKind, toolName, allowedTools, agentCfg, args)
+	allowed, deny, timings, committedEntries := p.governCall(r.Context(), callKindTool, agentID, classID, agentKind, toolName, allowedTools, agentCfg, args)
+	denyStage, denyRule, denyRef, reason := denyFields(deny)
 
 	downstreamStart := time.Now()
 	var responseData any
@@ -823,7 +930,7 @@ func (p *MCPProxy) handleToolsCall(
 			responseData = p.parseResponseData(respBytes)
 		}
 	} else {
-		p.logger.Warn("mcp tool execution DENIED", "agent_id", agentID, "tool", toolName, "stage", denyStage, "reason", reason)
+		p.logger.Warn("mcp tool execution DENIED", "agent_id", agentID, "tool", toolName, "stage", denyStage, "rule", denyRule, "ref", denyRef, "reason", reason)
 		p.sendErrorResponse(w, r, reqID, reason)
 	}
 	downstreamMs := ms(time.Since(downstreamStart))
@@ -840,6 +947,8 @@ func (p *MCPProxy) handleToolsCall(
 		serviceName:  serviceName,
 		allowed:      allowed,
 		denyStage:    denyStage,
+		denyRule:     denyRule,
+		denyRef:      denyRef,
 		reason:       reason,
 		timings:      timings,
 		downstreamMs: downstreamMs,
@@ -872,7 +981,8 @@ func (p *MCPProxy) handleGovernedRead(
 
 	// Resources/prompts don't move money; governance still applies (killswitch,
 	// constraints, OPA, rate-limit) but no spend counters are committed.
-	allowed, denyStage, reason, timings, committedEntries := p.governCall(r.Context(), kind, agentID, classID, agentKind, actionName, allowedTools, agentCfg, params)
+	allowed, deny, timings, committedEntries := p.governCall(r.Context(), kind, agentID, classID, agentKind, actionName, allowedTools, agentCfg, params)
+	denyStage, denyRule, denyRef, reason := denyFields(deny)
 
 	downstreamStart := time.Now()
 	var responseData any
@@ -904,6 +1014,8 @@ func (p *MCPProxy) handleGovernedRead(
 		serviceName:  serviceName,
 		allowed:      allowed,
 		denyStage:    denyStage,
+		denyRule:     denyRule,
+		denyRef:      denyRef,
 		reason:       reason,
 		timings:      timings,
 		downstreamMs: downstreamMs,

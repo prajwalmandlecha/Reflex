@@ -21,6 +21,16 @@ import {
   RefreshCw,
   Info,
 } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 export function UsersView() {
   const { user: currentUser } = useAuth();
@@ -46,6 +56,12 @@ export function UsersView() {
 
   // Reset Password Form State
   const [resetNewPass, setResetNewPass] = useState('');
+
+  // Confirmation dialog state (replaces window.confirm — same dialog language
+  // as the rest of the console for destructive actions)
+  const [pendingAction, setPendingAction] = useState<
+    { type: 'suspend' | 'activate' | 'delete'; userId: string; email: string } | null
+  >(null);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -114,16 +130,12 @@ export function UsersView() {
     }
   };
 
-  const handleToggleSuspend = async (userId: string, currentStatus: string) => {
-    const action = currentStatus === 'active' ? 'suspend' : 'activate';
-    if (confirm(`Are you sure you want to ${action} this user?`)) {
-      try {
-        await api.suspendUser(userId, action);
-        loadUsers();
-      } catch (err: any) {
-        alert(err.message || 'Failed to update user status');
-      }
-    }
+  const handleToggleSuspend = (userId: string, currentStatus: string) => {
+    setPendingAction({
+      type: currentStatus === 'active' ? 'suspend' : 'activate',
+      userId,
+      email: users.find((u) => u.id === userId)?.email || 'this user',
+    });
   };
 
   const handleResetPassword = async (e: React.FormEvent) => {
@@ -142,15 +154,8 @@ export function UsersView() {
     }
   };
 
-  const handleDeleteUser = async (userId: string, email: string) => {
-    if (confirm(`Are you sure you want to permanently delete user '${email}'?`)) {
-      try {
-        await api.deleteUser(userId);
-        loadUsers();
-      } catch (err: any) {
-        alert(err.message || 'Failed to delete user');
-      }
-    }
+  const handleDeleteUser = (userId: string, email: string) => {
+    setPendingAction({ type: 'delete', userId, email });
   };
 
   const getRoleBadge = (role: UserRole) => {
@@ -535,6 +540,50 @@ export function UsersView() {
           </div>
         </div>
       )}
+      {/* Destructive-action confirmation — replaces window.confirm */}
+      <AlertDialog open={!!pendingAction} onOpenChange={(open) => !open && setPendingAction(null)}>
+        <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-mono text-sm uppercase tracking-widest text-rose-400">
+              {pendingAction?.type === 'delete'
+                ? `Delete user '${pendingAction?.email}'?`
+                : `${pendingAction?.type === 'suspend' ? 'Suspend' : 'Re-activate'} '${pendingAction?.email}'?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="font-sans text-xs text-ink-secondary">
+              {pendingAction?.type === 'delete'
+                ? 'This permanently removes the user and revokes all their sessions. This cannot be undone.'
+                : pendingAction?.type === 'suspend'
+                  ? 'The user will be signed out and unable to log in until re-activated.'
+                  : 'The user will be able to sign in again with their existing credentials.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="border-white/[0.08] bg-transparent font-mono text-xs text-ink-secondary hover:bg-white/[0.04] hover:text-white">
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-rose-600 font-mono text-xs text-white hover:bg-rose-500"
+              onClick={async () => {
+                if (!pendingAction) return;
+                try {
+                  if (pendingAction.type === 'delete') {
+                    await api.deleteUser(pendingAction.userId);
+                  } else {
+                    await api.suspendUser(pendingAction.userId, pendingAction.type);
+                  }
+                  loadUsers();
+                } catch (err: any) {
+                  alert(err.message || 'Action failed');
+                } finally {
+                  setPendingAction(null);
+                }
+              }}
+            >
+              {pendingAction?.type === 'delete' ? 'Delete user' : 'Confirm'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

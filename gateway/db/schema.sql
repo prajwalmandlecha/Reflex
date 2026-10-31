@@ -180,6 +180,8 @@ CREATE TABLE IF NOT EXISTS
         response_data JSONB DEFAULT NULL,
         decision VARCHAR(16) NOT NULL, -- allow / deny
         deny_stage VARCHAR(32) DEFAULT '', -- killswitch / constraint / policy / spend
+        deny_rule VARCHAR(64) DEFAULT '',  -- structured deny contract: rule within the stage
+        deny_ref VARCHAR(256) DEFAULT '',  -- structured deny contract: entity the rule attaches to
         reason TEXT DEFAULT '',
         -- Per-stage latency breakdown (all in milliseconds)
         total_latency_ms DOUBLE PRECISION DEFAULT 0,

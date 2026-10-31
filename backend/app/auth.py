@@ -3,16 +3,20 @@
 import datetime
 import hashlib
 import hmac
+import json
+import logging
 import os
 import uuid
 from typing import List, Optional
 
-from fastapi import Depends, HTTPException, Security, status
+from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 
 from app.config import settings
 from app.database import get_pool
+
+logger = logging.getLogger("reflex.audit")
 
 security_scheme = HTTPBearer(auto_error=False)
 
@@ -196,6 +200,61 @@ def require_permission(permission: str):
     return permission_checker
 
 
+def require_internal_token(request: "Request") -> None:
+    """FastAPI Dependency: authenticate service-to-service calls from the gateway.
+
+    Requires the X-Internal-Token header to match settings.internal_api_token.
+    Fails closed in every mode except dev with no token configured (local
+    development convenience); in prod an unconfigured token rejects everything.
+    """
+    provided = request.headers.get("x-internal-token", "")
+    if provided and settings.internal_api_token and hmac.compare_digest(provided, settings.internal_api_token):
+        return
+    if not settings.internal_api_token and settings.agp_env == "dev":
+        logger.warning(
+            "INTERNAL_API_TOKEN is not set — /internal endpoints are open (dev mode only). "
+            "Set INTERNAL_API_TOKEN in production."
+        )
+        return
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or missing internal service token",
+    )
+
+
+async def validate_ws_token(token: str) -> bool:
+    """Validate a user-session JWT for WebSocket connections (no HTTP layer).
+
+    Same checks as get_current_user: signature, token type, user existence,
+    active status, and JTI revocation. Returns False instead of raising so
+    the WS endpoint can simply close the socket.
+    """
+    if not token:
+        return False
+    try:
+        payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
+        if payload.get("type") != "user_session":
+            return False
+        user_id = payload.get("sub")
+        jti = payload.get("jti")
+        pool = get_pool()
+        async with pool.acquire() as conn:
+            user = await conn.fetchrow(
+                "SELECT status FROM users WHERE id = $1", user_id
+            )
+            if not user or user["status"] != "active":
+                return False
+            if jti:
+                revoked = await conn.fetchval(
+                    "SELECT revoked FROM user_sessions WHERE token_jti = $1", jti
+                )
+                if revoked:
+                    return False
+        return True
+    except Exception:
+        return False
+
+
 async def log_system_action(
     actor: Optional[dict],
     action: str,
@@ -221,5 +280,10 @@ async def log_system_action(
                 target_email or "",
                 json.dumps(details or {})
             )
-    except Exception as e:
-        print(f"[SYSTEM AUDIT LOG ERROR] Failed to write system audit log: {e}")
+    except Exception:
+        # Audit writes must never block the triggering operation, but failures
+        # must be loud and carry the traceback — a silent audit gap is worse
+        # than a failed request in a governance product.
+        logger.exception(
+            "Failed to write system audit log (action=%s target=%s)", action, target_id or ""
+        )

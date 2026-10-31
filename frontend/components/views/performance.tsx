@@ -27,6 +27,11 @@ export function PerformanceView() {
   const policyP50 = p['policy_ms']?.p50 || 0;
   const spendP50 = p['spend_ms']?.p50 || 0;
 
+  // The metrics buffer only accumulates LIVE gateway events in the current
+  // window. With zero requests there is nothing to instrument — say so
+  // instead of rendering a wall of 0.00ms that reads as broken.
+  const noLiveTraffic = (currentMetrics?.total_requests || 0) === 0;
+
   return (
     <div className="space-y-6 p-4">
       {/* Header */}
@@ -49,6 +54,21 @@ export function PerformanceView() {
         </div>
       </div>
 
+      {noLiveTraffic ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/[0.08] bg-slate-900/40 p-12 text-center">
+          <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-signal-caution" />
+          <p className="font-mono text-xs font-semibold uppercase tracking-widest text-ink-primary">
+            No live traffic in this window
+          </p>
+          <p className="max-w-md font-sans text-xs leading-relaxed text-ink-secondary">
+            These percentiles are measured live from governed tool calls flowing through the
+            gateway. Historical calls are not replayed here — point an agent at the gateway
+            (see the Connection Guide in the Agents tab) and per-stage latency will appear as
+            calls are governed.
+          </p>
+        </div>
+      ) : (
+        <>
       {/* Top Stat Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border border-border bg-slate-900/80 p-4">
@@ -148,6 +168,8 @@ export function PerformanceView() {
 
       {/* Full Live Percentile Table */}
       <LiveMetricsPanel metrics={currentMetrics} isConnected={isConnected} />
+        </>
+      )}
     </div>
   );
 }

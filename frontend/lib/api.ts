@@ -10,6 +10,7 @@ import type {
   MetricsSnapshot,
   BankTool,
   FleetCaps,
+  SpendSummary,
   FleetRateLimits,
   GuardrailManifest,
   GuardrailVersion,
@@ -565,6 +566,10 @@ export const api = {
   // --- Dashboard Summary & Activity ---
   async getDashboardSummary(): Promise<any> {
     return request<any>("/api/v1/dashboard/summary");
+  },
+
+  async getSpendSummary(): Promise<SpendSummary> {
+    return request<SpendSummary>("/api/v1/dashboard/spend");
   },
 
   async getDashboardActivity(limit = 50): Promise<any[]> {

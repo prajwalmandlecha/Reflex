@@ -31,7 +31,14 @@ export function useWebSocket<T>(path: string, maxHistory = 100) {
 
     const connect = () => {
       if (closedIntentionally) return;
-      const url = `${getWsBase()}${path}`;
+      // Browsers cannot set Authorization headers on WebSocket upgrades, so
+      // the backend expects the session JWT as a `token` query parameter.
+      const token =
+        typeof window !== "undefined"
+          ? localStorage.getItem("reflex_auth_token")
+          : null;
+      const authQuery = token ? `?token=${encodeURIComponent(token)}` : "";
+      const url = `${getWsBase()}${path}${authQuery}`;
       ws = new WebSocket(url);
       wsRef.current = ws;
 
@@ -49,12 +56,16 @@ export function useWebSocket<T>(path: string, maxHistory = 100) {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         setIsConnected(false);
-        // Only reconnect if this wasn't a deliberate close.
-        if (!closedIntentionally) {
-          timer = setTimeout(connect, 3000);
+        if (closedIntentionally) return;
+        // 4401 = auth rejected. Retrying with the same token is pointless —
+        // wait for a remount (login state change) instead of hot-looping.
+        if (event.code === 4401) {
+          console.warn(`WebSocket ${path} rejected (unauthorized) — not reconnecting`);
+          return;
         }
+        timer = setTimeout(connect, 3000);
       };
 
       ws.onerror = () => {

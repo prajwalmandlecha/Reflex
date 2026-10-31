@@ -90,7 +90,6 @@ func main() {
 	}
 	oauthServer.SetDBPool(pool)
 
-
 	policyEngine, err := authz.NewEngine(ctx, rdb, pool, logger, cfg.PolicyPollInterval)
 	if err != nil {
 		logger.Error("failed to initialize policy engine", "error", err)
@@ -99,7 +98,7 @@ func main() {
 
 	spendLimiter := spend.NewLimiter(rdb)
 	constraintChecker := constraints.NewChecker()
-	cfgCache := configcache.New(ctx, rdb, cfg.BackendURL, logger)
+	cfgCache := configcache.New(ctx, rdb, cfg.BackendURL, cfg.InternalToken, logger)
 
 	auditor, err := audit.NewLogger(ctx, pool, logger, cfg.AuditBatchSize, cfg.AuditFlushInterval)
 	if err != nil {

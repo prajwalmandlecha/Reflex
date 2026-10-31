@@ -40,6 +40,43 @@ import { ImportDialog } from '@/components/guardrails/import-dialog';
 import { RegoInspectDrawer } from '@/components/guardrails/rego-inspect-drawer';
 import { ManifestPreview } from '@/components/guardrails/manifest-preview';
 
+// Render a class's default constraints as human-readable chips instead of raw
+// JSON. Shapes (see the gateway's constraints checker and the cap editor):
+//   { "bk-transfer": {
+//       "shared_caps": [{param, scope, window, limit_cents}],
+//       "params": { amount: {max?, daily_cents?, hourly_cents?, monthly_cents?} },
+//       "time_window": {start, end} } }
+function fmtUsd(cents: number): string {
+  return `$${(cents / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+}
+
+function constraintChips(constraints: Record<string, unknown>): { tool: string; chips: string[] }[] {
+  return Object.entries(constraints || {}).map(([tool, ruleRaw]) => {
+    const rule = (ruleRaw && typeof ruleRaw === 'object' ? ruleRaw : {}) as Record<string, any>;
+    const chips: string[] = [];
+
+    for (const sc of Array.isArray(rule.shared_caps) ? rule.shared_caps : []) {
+      if (!sc || typeof sc !== 'object') continue;
+      chips.push(`${sc.scope || 'class'} ${sc.window || 'daily'} ${sc.param} ≤ ${fmtUsd(sc.limit_cents || 0)}`);
+    }
+
+    for (const [param, pruleRaw] of Object.entries(rule.params || {})) {
+      const prule = (pruleRaw && typeof pruleRaw === 'object' ? pruleRaw : {}) as Record<string, any>;
+      if (typeof prule.max === 'number' && prule.max > 0) chips.push(`${param} ≤ $${prule.max.toLocaleString()}/call`);
+      if (typeof prule.daily_cents === 'number') chips.push(`${param} daily ≤ ${fmtUsd(prule.daily_cents)}`);
+      if (typeof prule.hourly_cents === 'number') chips.push(`${param} hourly ≤ ${fmtUsd(prule.hourly_cents)}`);
+      if (typeof prule.monthly_cents === 'number') chips.push(`${param} monthly ≤ ${fmtUsd(prule.monthly_cents)}`);
+    }
+
+    const tw = rule.time_window;
+    if (tw && typeof tw === 'object' && tw.start && tw.end) {
+      chips.push(`only ${tw.start}–${tw.end}`);
+    }
+
+    return { tool, chips };
+  });
+}
+
 export function AgentClassesView({
   classes,
   instances,
@@ -160,12 +197,26 @@ export function AgentClassesView({
                       Configured Constraints
                     </span>
                   </div>
-                  <div className="mt-1.5 space-y-1 max-h-28 overflow-y-auto pr-1">
+                  <div className="mt-1.5 space-y-1.5 max-h-32 overflow-y-auto pr-1">
                     {Object.entries(cls.defaultConstraints || {}).length > 0 ? (
-                      Object.entries(cls.defaultConstraints || {}).map(([toolName, ruleObj]) => (
-                        <div key={toolName} className="font-mono text-[10px] border border-white/5 bg-white/[0.02] p-1 rounded">
-                          <span className="text-cyan-400 font-semibold">{toolName}: </span>
-                          <span className="text-ink-secondary">{JSON.stringify(ruleObj)}</span>
+                      constraintChips(cls.defaultConstraints as Record<string, unknown>).map(({ tool, chips }) => (
+                        <div key={tool} className="font-mono text-[10px]">
+                          <span className="text-cyan-400 font-semibold">{tool}</span>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {chips.length === 0 ? (
+                              <span className="text-ink-secondary/60">no limits configured</span>
+                            ) : (
+                              chips.map((chip) => (
+                                <span
+                                  key={chip}
+                                  className="rounded border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 text-ink-secondary"
+                                  title={`${tool}: ${chip}`}
+                                >
+                                  {chip}
+                                </span>
+                              ))
+                            )}
+                          </div>
                         </div>
                       ))
                     ) : (

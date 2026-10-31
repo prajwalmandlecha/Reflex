@@ -9,13 +9,14 @@ import (
 	"github.com/agp/gateway/internal/audit"
 	"github.com/agp/gateway/internal/authz"
 	"github.com/agp/gateway/internal/configcache"
+	"github.com/agp/gateway/internal/deny"
 	"github.com/agp/gateway/internal/metrics"
 	"github.com/agp/gateway/internal/spend"
 )
 
 // governCall runs the full governance pipeline — killswitch → constraints →
 // OPA policy → atomic spend/rate-limit commit — and returns whether the call
-// is allowed plus all the data needed for telemetry.
+// is allowed plus the structured deny contract (nil on allow) and telemetry.
 func (p *MCPProxy) governCall(
 	ctx context.Context,
 	kind callKind,
@@ -23,7 +24,7 @@ func (p *MCPProxy) governCall(
 	allowedTools []string,
 	cfg *configcache.AgentConfig,
 	args map[string]any,
-) (bool, string, string, GovernanceTimings, []spend.Entry) {
+) (bool, *deny.Reason, GovernanceTimings, []spend.Entry) {
 	var t GovernanceTimings
 
 	// Stage 1: Killswitch
@@ -34,11 +35,21 @@ func (p *MCPProxy) governCall(
 
 	if err != nil {
 		t.GovernanceTotal = t.KillswitchMs
-		return false, "killswitch", "internal error: killswitch check failed", t, nil
+		return false, &deny.Reason{Stage: "killswitch", RuleID: "killswitch_error", Message: "internal error: killswitch check failed"}, t, nil
 	}
 	if ksRes.Killed {
 		t.GovernanceTotal = t.KillswitchMs
-		return false, "killswitch", ksRes.Reason, t, nil
+		ruleID := "agent_revoked"
+		ref := agentID
+		switch ksRes.Scope {
+		case "fleet":
+			ruleID = "fleet_halt"
+			ref = "fleet"
+		case "class":
+			ruleID = "class_revoked"
+			ref = classID
+		}
+		return false, &deny.Reason{Stage: "killswitch", RuleID: ruleID, Ref: ref, Message: ksRes.Reason}, t, nil
 	}
 
 	// Stage 2: Static Safety Invariants (stateless safety checks). Stateless
@@ -51,20 +62,20 @@ func (p *MCPProxy) governCall(
 		// Fail-closed presence check: any param with a cap declared MUST be
 		// present and numeric, or the cap could be bypassed by omitting the
 		// field (e.g. omitting "max_characters" to dodge its ceiling).
-		if ok, reason := p.constraintCheck.CheckParamPresence(cfg, toolName, args); !ok {
+		if dr := p.constraintCheck.CheckParamPresence(cfg, toolName, args); dr != nil {
 			t.ConstraintMs = ms(time.Since(cStart))
 			metrics.ConstraintCheckDuration.WithLabelValues(toolName).Observe(t.ConstraintMs / 1000.0)
 			t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs
-			return false, "constraint", reason, t, nil
+			return false, dr, t, nil
 		}
 		// Fail-closed on REQUIRED money fields: a schema-required money field
 		// that is missing or non-numeric would let the agent dodge spend caps by
 		// omitting it. (Optional money fields are legitimately omittable.)
-		if ok, reason := p.constraintCheck.CheckRequiredMoneyFields(cfg, toolName, args); !ok {
+		if dr := p.constraintCheck.CheckRequiredMoneyFields(cfg, toolName, args); dr != nil {
 			t.ConstraintMs = ms(time.Since(cStart))
 			metrics.ConstraintCheckDuration.WithLabelValues(toolName).Observe(t.ConstraintMs / 1000.0)
 			t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs
-			return false, "constraint", reason, t, nil
+			return false, dr, t, nil
 		}
 	}
 
@@ -89,11 +100,11 @@ func (p *MCPProxy) governCall(
 
 	if err != nil {
 		t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs + t.PolicyMs
-		return false, "policy", "internal error: policy evaluation failed", t, nil
+		return false, &deny.Reason{Stage: "policy", RuleID: "opa_error", Message: "internal error: policy evaluation failed"}, t, nil
 	}
 	if !decision.Allow {
 		t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs + t.PolicyMs
-		return false, "policy", decision.Reason, t, nil
+		return false, &deny.Reason{Stage: "policy", RuleID: "opa_decision", Message: decision.Reason}, t, nil
 	}
 
 	// Stage 4 (final): Atomic commit of ALL stateful counters — per-tool rate
@@ -112,12 +123,14 @@ func (p *MCPProxy) governCall(
 
 	if err != nil {
 		t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs + t.PolicyMs + t.SpendCheckMs
-		return false, "spend", "internal error: governance counter commit failed", t, nil
+		return false, &deny.Reason{Stage: "spend", RuleID: "commit_error", Message: "internal error: governance counter commit failed"}, t, nil
 	}
 	if !commitRes.Allowed {
 		stage := "spend"
+		ruleID := "spendcap"
 		if strings.HasPrefix(commitRes.Exceeded, "ratelimit:") || strings.HasPrefix(commitRes.Exceeded, "spendcap:") || strings.HasPrefix(commitRes.Exceeded, "paramcap:") || strings.HasPrefix(commitRes.Exceeded, "sharedcap:") {
 			stage = "constraint"
+			ruleID = commitRes.Exceeded[:strings.Index(commitRes.Exceeded, ":")]
 		}
 		reason := commitRes.Label
 		if reason == "" {
@@ -125,11 +138,11 @@ func (p *MCPProxy) governCall(
 		}
 		reason = fmt.Sprintf("%s (current: %.0f / cap: %.0f)", reason, commitRes.Current, commitRes.Cap)
 		t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs + t.PolicyMs + t.SpendCheckMs
-		return false, stage, reason, t, nil
+		return false, &deny.Reason{Stage: stage, RuleID: ruleID, Ref: commitRes.Exceeded, Message: reason}, t, nil
 	}
 
 	t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs + t.PolicyMs + t.SpendCheckMs
-	return true, "", decision.Reason, t, entries
+	return true, nil, t, entries
 }
 
 // rollbackCommittedEntries refunds the governance counters committed in Stage 4
@@ -152,6 +165,15 @@ func (p *MCPProxy) rollbackCommittedEntries(entries []spend.Entry, agentID, tool
 	}
 }
 
+// denyFields unpacks the structured deny contract into the flat fields used by
+// telemetry. Allowed calls (nil reason) yield empty strings.
+func denyFields(deny *deny.Reason) (stage, ruleID, ref, message string) {
+	if deny == nil {
+		return "", "", "", ""
+	}
+	return deny.Stage, deny.RuleID, deny.Ref, deny.Message
+}
+
 // outcomeParams bundles all the data needed to record telemetry (metrics, audit
 // log, and event publishing) after a governance decision. Used by recordOutcome
 // to eliminate the duplicated ~50-line telemetry block across all request paths.
@@ -162,6 +184,8 @@ type outcomeParams struct {
 	serviceName  string
 	allowed      bool
 	denyStage    string
+	denyRule     string
+	denyRef      string
 	reason       string
 	timings      GovernanceTimings
 	downstreamMs float64
@@ -193,7 +217,7 @@ func (p *MCPProxy) recordOutcome(ctx context.Context, o *outcomeParams) {
 	// gateway: the event stream and audit log must never carry credentials,
 	// tokens, or banking PII in plaintext. A connection flagged "sensitive
 	// response" has its body suppressed entirely (Layer 3).
-	redactedParams, _ := redactValue(o.params, p.sensitiveKeys()).(map[string]any)
+	redactedParams, _ := redactValue(o.params, p.requestRedactKeys(o.actionName)).(map[string]any)
 	redactedResponse := p.redactForStorage(o.serviceName, o.actionName, o.responseData)
 
 	// Redis pub/sub event for frontend WebSocket streaming
@@ -204,6 +228,8 @@ func (p *MCPProxy) recordOutcome(ctx context.Context, o *outcomeParams) {
 		Tool:         o.actionName,
 		Decision:     decisionStr,
 		DenyStage:    o.denyStage,
+		DenyRule:     o.denyRule,
+		DenyRef:      o.denyRef,
 		Reason:       o.reason,
 		ResponseData: redactedResponse,
 		Latency: map[string]float64{
@@ -228,6 +254,8 @@ func (p *MCPProxy) recordOutcome(ctx context.Context, o *outcomeParams) {
 		ResponseData:         redactedResponse,
 		Decision:             decisionStr,
 		DenyStage:            o.denyStage,
+		DenyRule:             o.denyRule,
+		DenyRef:              o.denyRef,
 		Reason:               o.reason,
 		TotalLatencyMs:       o.totalMs,
 		KillswitchLatencyMs:  o.timings.KillswitchMs,

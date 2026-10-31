@@ -28,6 +28,9 @@ type Config struct {
 	// Backend Service URL for config cache misses
 	BackendURL string
 
+	// Shared secret sent as X-Internal-Token on backend /internal calls
+	InternalToken string
+
 	// JWT & OAuth
 	JWTSecret       string
 	JWTIssuer       string
@@ -52,8 +55,9 @@ func Load() *Config {
 		RedisPassword: envOr("REDIS_PASSWORD", ""),
 		RedisDB:       envIntOr("REDIS_DB", 0),
 
-		PostgresDSN: envOr("POSTGRES_DSN", ""),
-		BackendURL:  envOr("BACKEND_URL", ""),
+		PostgresDSN:   envOr("POSTGRES_DSN", ""),
+		BackendURL:    envOr("BACKEND_URL", ""),
+		InternalToken: envOr("INTERNAL_API_TOKEN", ""),
 
 		JWTSecret:       envOr("GATEWAY_JWT_SECRET", envOr("JWT_SECRET", "dev-secret-2026")),
 		JWTIssuer:       envOr("GATEWAY_JWT_ISSUER", envOr("JWT_ISSUER", "agp-gateway")),

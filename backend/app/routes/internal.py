@@ -1,7 +1,8 @@
 """Internal API routes: called by Gateway on Redis cache miss."""
 
 import json
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from app.auth import require_internal_token
 from app.database import get_pool
 from app.services.config_propagation import cache_agent_instance, collect_required_fields, inject_fleet_caps, inject_fleet_rate_limits, load_fleet_caps, load_fleet_rate_limits
 
@@ -9,7 +10,7 @@ router = APIRouter(prefix="/internal", tags=["Internal Gateway API"])
 
 
 @router.get("/config/{agent_id}")
-async def get_agent_internal_config(agent_id: str):
+async def get_agent_internal_config(agent_id: str, _token: None = Depends(require_internal_token)):
     """Fallback endpoint: Go Gateway calls this if Redis cache misses."""
     pool = get_pool()
     async with pool.acquire() as conn:

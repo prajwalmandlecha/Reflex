@@ -43,7 +43,7 @@ def _normalize_target(target_id: str | None) -> str | None:
 
 
 @router.get("/schema.json")
-async def get_guardrail_json_schema():
+async def get_guardrail_json_schema(_user: dict = Depends(get_current_user)):
     """Dynamically serve a JSON Schema Draft-07 for Guardrail manifests with live MCP tool names,
     parameters, and ceiling definitions for VS Code, JetBrains, and Monaco autocompletion."""
     pool = get_pool()

@@ -74,6 +74,10 @@ export type BankTool = {
   description: string;
   exposed: boolean;
   sensitive_response?: boolean;
+  // Param-level redaction: keys scrubbed from logged/streamed request params
+  // and response bodies (audit + live events only — never the bank call).
+  redact_request_keys?: string[];
+  redact_response_keys?: string[];
   convertible?: boolean;
   input_schema?: Record<string, unknown>;
   underlying_ops?: Record<string, unknown>[];
@@ -206,6 +210,10 @@ export type ActivityEvent = {
   response_data?: Record<string, unknown> | string;
   decision: "allow" | "deny";
   denyStage?: string;
+  // Structured deny contract: which rule within the stage denied, and the
+  // entity it attaches to (tool.param, counter key, agent/class id).
+  deny_rule?: string;
+  deny_ref?: string;
   reason?: string;
   latencyMs: number;
   total_latency_ms?: number;
@@ -408,4 +416,27 @@ export type GuardrailValidationResult = {
   errors: string[];
   warnings: string[];
   compiled_rego: string;
+};
+
+export type SpendToolEntry = {
+  tool: string;
+  param: string;
+  cents: number;
+};
+
+export type SpendClassEntry = {
+  class_id: string;
+  class_name: string;
+  spend_today_cents: number;
+  tools: SpendToolEntry[];
+};
+
+export type SpendSummary = {
+  day: string;
+  classes: SpendClassEntry[];
+  fleet_scoped_cents: number;
+  fleet_scoped_tools: SpendToolEntry[];
+  unattributed_cents: number;
+  unattributed_tools: SpendToolEntry[];
+  total_cents: number;
 };

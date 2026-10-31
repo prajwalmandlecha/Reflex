@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agp/gateway/internal/configcache"
+	"github.com/agp/gateway/internal/deny"
 	"github.com/agp/gateway/internal/spend"
 )
 
@@ -255,7 +256,7 @@ func (c *Checker) CheckParamMax(cfg *configcache.AgentConfig, toolName string, a
 // silently bypassed by simply omitting the field (e.g. omitting
 // "max_characters" to dodge its ceiling) or by passing a non-numeric value
 // that the counter logic would skip. Returns (ok, denyReason).
-func (c *Checker) CheckParamPresence(cfg *configcache.AgentConfig, toolName string, args map[string]any) (bool, string) {
+func (c *Checker) CheckParamPresence(cfg *configcache.AgentConfig, toolName string, args map[string]any) *deny.Reason {
 	rules := c.ParamRules(cfg, toolName)
 	for name, rule := range rules {
 		if rule.Max <= 0 && rule.DailyCents <= 0 && rule.HourlyCents <= 0 && rule.MonthlyCents <= 0 {
@@ -263,22 +264,26 @@ func (c *Checker) CheckParamPresence(cfg *configcache.AgentConfig, toolName stri
 		}
 		v, ok := args[name]
 		if !ok {
-			return false, fmt.Sprintf("action '%s' denied: parameter '%s' has a cap configured but was omitted from the call — omitting it would bypass the cap", toolName, name)
+			return &deny.Reason{Stage: "constraint", RuleID: "capped_param_missing", Ref: toolName + "." + name,
+				Message: fmt.Sprintf("action '%s' denied: parameter '%s' has a cap configured but was omitted from the call — omitting it would bypass the cap", toolName, name)}
 		}
 		if _, ok := toFloatOK(v); !ok {
-			return false, fmt.Sprintf("action '%s' denied: parameter '%s' has a cap configured but its value is not numeric — a non-numeric value would bypass the cap", toolName, name)
+			return &deny.Reason{Stage: "constraint", RuleID: "capped_param_not_numeric", Ref: toolName + "." + name,
+				Message: fmt.Sprintf("action '%s' denied: parameter '%s' has a cap configured but its value is not numeric — a non-numeric value would bypass the cap", toolName, name)}
 		}
 	}
 	for _, sc := range c.SharedCaps(cfg, toolName) {
 		v, ok := args[sc.Param]
 		if !ok {
-			return false, fmt.Sprintf("action '%s' denied: parameter '%s' has a shared %s cap configured but was omitted from the call — omitting it would bypass the cap", toolName, sc.Param, sc.Scope)
+			return &deny.Reason{Stage: "constraint", RuleID: "shared_cap_param_missing", Ref: toolName + "." + sc.Param,
+				Message: fmt.Sprintf("action '%s' denied: parameter '%s' has a shared %s cap configured but was omitted from the call — omitting it would bypass the cap", toolName, sc.Param, sc.Scope)}
 		}
 		if _, ok := toFloatOK(v); !ok {
-			return false, fmt.Sprintf("action '%s' denied: parameter '%s' has a shared %s cap configured but its value is not numeric — a non-numeric value would bypass the cap", toolName, sc.Param, sc.Scope)
+			return &deny.Reason{Stage: "constraint", RuleID: "shared_cap_param_not_numeric", Ref: toolName + "." + sc.Param,
+				Message: fmt.Sprintf("action '%s' denied: parameter '%s' has a shared %s cap configured but its value is not numeric — a non-numeric value would bypass the cap", toolName, sc.Param, sc.Scope)}
 		}
 	}
-	return true, ""
+	return nil
 }
 
 // CheckRequiredMoneyFields enforces fail-closed behavior for REQUIRED money
@@ -288,18 +293,18 @@ func (c *Checker) CheckParamPresence(cfg *configcache.AgentConfig, toolName stri
 // legitimate call may omit it, e.g. a "scale" multiplier). A money field is one
 // the amount extractor would read: a declared param rule, or the legacy
 // amount/amount_cents names. Returns (ok, denyReason).
-func (c *Checker) CheckRequiredMoneyFields(cfg *configcache.AgentConfig, toolName string, args map[string]any) (bool, string) {
+func (c *Checker) CheckRequiredMoneyFields(cfg *configcache.AgentConfig, toolName string, args map[string]any) *deny.Reason {
 	if cfg == nil || cfg.ToolSchemas == nil {
-		return true, ""
+		return nil
 	}
 	ts, ok := cfg.ToolSchemas[toolName]
 	if !ok || len(ts.Required) == 0 {
-		return true, ""
+		return nil
 	}
 	// The set of fields the amount extractor treats as monetary for this tool.
 	moneyFields := c.moneyFieldsFor(cfg, toolName)
 	if len(moneyFields) == 0 {
-		return true, ""
+		return nil
 	}
 	for _, field := range ts.Required {
 		if _, isMoney := moneyFields[field]; !isMoney {
@@ -307,13 +312,15 @@ func (c *Checker) CheckRequiredMoneyFields(cfg *configcache.AgentConfig, toolNam
 		}
 		v, present := args[field]
 		if !present {
-			return false, fmt.Sprintf("action '%s' denied: required money field '%s' is missing from the call — omitting it would bypass spend caps", toolName, field)
+			return &deny.Reason{Stage: "constraint", RuleID: "required_money_field_missing", Ref: toolName + "." + field,
+				Message: fmt.Sprintf("action '%s' denied: required money field '%s' is missing from the call — omitting it would bypass spend caps", toolName, field)}
 		}
 		if _, ok := toFloatOK(v); !ok {
-			return false, fmt.Sprintf("action '%s' denied: required money field '%s' is not numeric — a non-numeric value would bypass spend caps", toolName, field)
+			return &deny.Reason{Stage: "constraint", RuleID: "required_money_field_not_numeric", Ref: toolName + "." + field,
+				Message: fmt.Sprintf("action '%s' denied: required money field '%s' is not numeric — a non-numeric value would bypass spend caps", toolName, field)}
 		}
 	}
-	return true, ""
+	return nil
 }
 
 // moneyFieldsFor returns the set of argument names the amount extractor treats

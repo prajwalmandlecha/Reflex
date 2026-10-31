@@ -11,6 +11,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -485,6 +490,183 @@ function methodColor(method: string): string {
 }
 
 /** Single tool row with proper redaction toggle UX. */
+// Param-level redaction editor: per-tool key lists scrubbed from the audit
+// log and live event stream (never from the bank call). Suggestions come from
+// the tool's own input schema so operators pick real param names.
+function RedactKeysEditor({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }) {
+  const [reqKeys, setReqKeys] = useState<string[]>(tool.redact_request_keys || []);
+  const [respKeys, setRespKeys] = useState<string[]>(tool.redact_response_keys || []);
+  const [newReq, setNewReq] = useState('');
+  const [newResp, setNewResp] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const schemaProps = Object.keys(
+    ((tool.input_schema?.properties as Record<string, unknown>) || {})
+  );
+
+  const save = async (req: string[], resp: string[]) => {
+    setSaving(true);
+    try {
+      await api.updateTool(Number(tool.id), {
+        redact_request_keys: req,
+        redact_response_keys: resp,
+      });
+      setReqKeys(req);
+      setRespKeys(resp);
+      if (onRefresh) onRefresh();
+    } catch {
+      // row-level error display handles failures; keep local state on error
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addKey = (which: 'req' | 'resp', raw: string, clear: () => void) => {
+    const key = raw.trim();
+    const list = which === 'req' ? reqKeys : respKeys;
+    if (!key || list.includes(key)) return;
+    const next = [...list, key];
+    if (which === 'req') setReqKeys(next);
+    else setRespKeys(next);
+    save(which === 'req' ? next : reqKeys, which === 'resp' ? next : respKeys);
+    clear();
+  };
+
+  const removeKey = (which: 'req' | 'resp', key: string) => {
+    const list = which === 'req' ? reqKeys : respKeys;
+    const next = list.filter((k) => k !== key);
+    if (which === 'req') setReqKeys(next);
+    else setRespKeys(next);
+    save(which === 'req' ? next : reqKeys, which === 'resp' ? next : respKeys);
+  };
+
+  const total = reqKeys.length + respKeys.length;
+  const KeyChips = ({ which, list }: { which: 'req' | 'resp'; list: string[] }) => (
+    <div className="flex flex-wrap gap-1">
+      {list.length === 0 && <span className="font-mono text-[10px] text-ink-secondary/50">none</span>}
+      {list.map((k) => (
+        <span
+          key={k}
+          className="inline-flex items-center gap-1 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-400"
+        >
+          {k}
+          <button
+            onClick={() => removeKey(which, k)}
+            disabled={saving}
+            className="text-amber-400/60 hover:text-amber-300"
+            aria-label={`Remove ${k}`}
+          >
+            ×
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          className={cn(
+            'shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer',
+            total > 0
+              ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
+              : 'border-white/[0.08] bg-white/[0.02] text-ink-secondary/60 hover:text-ink-secondary'
+          )}
+          title="Redact specific params from audit log & live stream"
+        >
+          {total > 0 ? `${total} key${total > 1 ? 's' : ''}` : 'params'}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="left" align="center" className="w-80 border-white/[0.08] bg-slate-950 text-white">
+        <div className="space-y-3">
+          <div>
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-widest text-ink-secondary">
+              Request params redacted
+            </div>
+            <div className="mt-1.5">
+              <KeyChips which="req" list={reqKeys} />
+            </div>
+            <div className="mt-1.5 flex gap-1">
+              <Input
+                value={newReq}
+                onChange={(e) => setNewReq(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && addKey('req', newReq, () => setNewReq(''))}
+                placeholder="key…"
+                list={`schema-props-req-${tool.id}`}
+                className="h-7 border-white/[0.08] bg-white/[0.02] font-mono text-[11px]"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 border-white/[0.08] px-2 font-mono text-[10px]"
+                onClick={() => addKey('req', newReq, () => setNewReq(''))}
+                disabled={saving}
+              >
+                Add
+              </Button>
+            </div>
+          </div>
+
+          <div>
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-widest text-ink-secondary">
+              Response keys redacted
+            </div>
+            <div className="mt-1.5">
+              <KeyChips which="resp" list={respKeys} />
+            </div>
+            <div className="mt-1.5 flex gap-1">
+              <Input
+                value={newResp}
+                onChange={(e) => setNewResp(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && addKey('resp', newResp, () => setNewResp(''))}
+                placeholder="key…"
+                className="h-7 border-white/[0.08] bg-white/[0.02] font-mono text-[11px]"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 border-white/[0.08] px-2 font-mono text-[10px]"
+                onClick={() => addKey('resp', newResp, () => setNewResp(''))}
+                disabled={saving}
+              >
+                Add
+              </Button>
+            </div>
+          </div>
+
+          {schemaProps.length > 0 && (
+            <div className="border-t border-white/[0.06] pt-2">
+              <div className="font-mono text-[9px] uppercase tracking-widest text-ink-secondary/60">
+                From schema — click to add to request params
+              </div>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {schemaProps
+                  .filter((p) => !reqKeys.includes(p))
+                  .map((p) => (
+                    <button
+                      key={p}
+                      onClick={() => addKey('req', p, () => setNewReq(''))}
+                      disabled={saving}
+                      className="rounded border border-white/[0.08] bg-white/[0.02] px-1.5 py-0.5 font-mono text-[10px] text-cyan-400 hover:bg-cyan-500/10"
+                    >
+                      + {p}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          <p className="border-t border-white/[0.06] pt-2 font-sans text-[10px] leading-snug text-ink-secondary">
+            Applies to the audit log and live event stream only — the bank always
+            receives the real values.
+          </p>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function ToolRow({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }) {
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState('');
@@ -532,34 +714,37 @@ function ToolRow({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }
         <span className="font-mono text-xs text-ink-primary font-medium shrink-0">{tool.name}</span>
         <span className="truncate font-mono text-[10px] text-ink-secondary flex-1">{tool.path || tool.description}</span>
 
-        {/* Expose / Disable toggle */}
+        {/* Expose control — labeled switch: state + affordance are the same widget */}
         <Tooltip>
           <TooltipTrigger asChild>
-            <button
-              onClick={toggleExposed}
-              disabled={updating}
-              className={cn(
-                'px-2 py-0.5 rounded font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer shrink-0',
-                tool.exposed
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 hover:bg-rose-500/20 hover:text-rose-400'
-                  : 'bg-white/5 text-ink-secondary border border-white/[0.06] hover:bg-emerald-500/20 hover:text-emerald-400',
-                updating && 'opacity-50 cursor-wait'
-              )}
-            >
-              {tool.exposed ? 'EXPOSED' : 'DISABLED'}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Switch
+                checked={tool.exposed}
+                onCheckedChange={toggleExposed}
+                disabled={updating}
+                className="data-[state=checked]:bg-emerald-500 data-[state=unchecked]:bg-white/10"
+              />
+              <span
+                className={cn(
+                  'w-12 font-mono text-[9px] font-semibold uppercase tracking-wider',
+                  tool.exposed ? 'text-emerald-400' : 'text-ink-secondary/60'
+                )}
+              >
+                {tool.exposed ? 'Live' : 'Hidden'}
+              </span>
+            </div>
           </TooltipTrigger>
           <TooltipContent
             side="top"
             className="max-w-[220px] border-white/[0.06] bg-slate-900 text-white font-sans text-[11px] leading-snug"
           >
             {tool.exposed
-              ? 'Tool is live — agents can call it. Click to disable.'
-              : 'Tool is hidden from agents. Click to expose.'}
+              ? 'Tool is live — agents can call it. Toggle to hide.'
+              : 'Tool is hidden from agents. Toggle to expose.'}
           </TooltipContent>
         </Tooltip>
 
-        {/* Redact toggle — styled Switch with Tooltip explaining behavior */}
+        {/* Response redaction — labeled switch (whole-body suppression, distinct from expose) */}
         <Tooltip>
           <TooltipTrigger asChild>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -574,6 +759,14 @@ function ToolRow({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }
                 onCheckedChange={toggleSensitive}
                 className="data-[state=checked]:bg-amber-500 data-[state=unchecked]:bg-white/10"
               />
+              <span
+                className={cn(
+                  'font-mono text-[9px] font-semibold uppercase tracking-wider',
+                  localSensitive ? 'text-amber-400' : 'text-ink-secondary/60'
+                )}
+              >
+                Redact
+              </span>
             </div>
           </TooltipTrigger>
           <TooltipContent
@@ -587,6 +780,9 @@ function ToolRow({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }
               : 'OFF — Response body is logged with key-level redaction only. Enable to suppress the entire body (for PII that field-level redaction can\'t catch).'}
           </TooltipContent>
         </Tooltip>
+
+        {/* Param-level redaction editor */}
+        <RedactKeysEditor tool={tool} onRefresh={onRefresh} />
       </div>
       {error && (
         <div className="flex items-center gap-1.5 px-1.5 font-mono text-[10px] text-signal-stopped">

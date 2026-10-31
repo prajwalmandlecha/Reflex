@@ -43,6 +43,8 @@ INSERT INTO
         response_data,
         decision,
         deny_stage,
+        deny_rule,
+        deny_ref,
         reason,
         total_latency_ms,
         killswitch_latency_ms,
@@ -74,7 +76,9 @@ VALUES
         $16,
         $17,
         $18,
-        $19
+        $19,
+        $20,
+        $21
     )
 `
 
@@ -88,6 +92,8 @@ type InsertAuditEntryParams struct {
 	ResponseData         json.RawMessage `json:"response_data"`
 	Decision             string          `json:"decision"`
 	DenyStage            pgtype.Text     `json:"deny_stage"`
+	DenyRule             pgtype.Text     `json:"deny_rule"`
+	DenyRef              pgtype.Text     `json:"deny_ref"`
 	Reason               pgtype.Text     `json:"reason"`
 	TotalLatencyMs       pgtype.Float8   `json:"total_latency_ms"`
 	KillswitchLatencyMs  pgtype.Float8   `json:"killswitch_latency_ms"`
@@ -111,6 +117,8 @@ func (q *Queries) InsertAuditEntry(ctx context.Context, arg InsertAuditEntryPara
 		arg.ResponseData,
 		arg.Decision,
 		arg.DenyStage,
+		arg.DenyRule,
+		arg.DenyRef,
 		arg.Reason,
 		arg.TotalLatencyMs,
 		arg.KillswitchLatencyMs,

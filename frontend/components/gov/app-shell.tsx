@@ -13,6 +13,7 @@ import type {
   StopEvent,
   AlertItem,
   FleetStatus,
+  SpendSummary,
 } from '@/lib/types';
 import { EmergencyStopControl } from '@/components/gov/emergency-stop';
 import { StatusBadge } from '@/components/gov/status-badge';
@@ -71,25 +72,52 @@ export type ViewId =
   | 'settings'
   | 'users';
 
-const navItems: {
+type NavItem = {
   id: ViewId;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   allowedRoles: ('admin' | 'operator' | 'auditor')[];
-}[] = [
-  { id: 'command', label: 'Command Center', icon: LayoutDashboard, allowedRoles: ['admin', 'operator'] },
-  { id: 'agents', label: 'Agents', icon: Bot, allowedRoles: ['admin', 'operator'] },
-  { id: 'classes', label: 'Agent Classes', icon: Boxes, allowedRoles: ['admin', 'operator'] },
-  { id: 'policies', label: 'Fleet Guardrails', icon: Shield, allowedRoles: ['admin', 'operator'] },
-  { id: 'bank', label: 'Bank Connections', icon: Plug, allowedRoles: ['admin', 'operator'] },
-  { id: 'activity', label: 'Activity', icon: Activity, allowedRoles: ['admin', 'operator'] },
-  { id: 'performance', label: 'Performance & Latency', icon: Gauge, allowedRoles: ['admin', 'operator'] },
-  { id: 'audit', label: 'Audit Log', icon: FileClock, allowedRoles: ['admin', 'auditor'] },
-  { id: 'estop', label: 'Emergency Stop', icon: Octagon, allowedRoles: ['admin', 'operator'] },
-  { id: 'fleetcaps', label: 'Fleet Caps', icon: Globe, allowedRoles: ['admin'] },
-  { id: 'users', label: 'User Management', icon: Users, allowedRoles: ['admin'] },
-  { id: 'settings', label: 'Settings', icon: Settings, allowedRoles: ['admin'] },
+};
+
+// Sidebar is grouped by operator mental model, not feature history: what's
+// happening (Monitor), what to do when it isn't (Control), what shapes agent
+// behavior (Configure), and who runs the platform (Admin).
+const navGroups: { label: string; items: NavItem[] }[] = [
+  {
+    label: 'Monitor',
+    items: [
+      { id: 'command', label: 'Command Center', icon: LayoutDashboard, allowedRoles: ['admin', 'operator'] },
+      { id: 'activity', label: 'Activity', icon: Activity, allowedRoles: ['admin', 'operator'] },
+      { id: 'performance', label: 'Performance & Latency', icon: Gauge, allowedRoles: ['admin', 'operator'] },
+      { id: 'audit', label: 'Audit Log', icon: FileClock, allowedRoles: ['admin', 'auditor'] },
+    ],
+  },
+  {
+    label: 'Control',
+    items: [
+      { id: 'agents', label: 'Agents', icon: Bot, allowedRoles: ['admin', 'operator'] },
+      { id: 'classes', label: 'Agent Classes', icon: Boxes, allowedRoles: ['admin', 'operator'] },
+      { id: 'policies', label: 'Fleet Guardrails', icon: Shield, allowedRoles: ['admin', 'operator'] },
+      { id: 'estop', label: 'Emergency Stop', icon: Octagon, allowedRoles: ['admin', 'operator'] },
+    ],
+  },
+  {
+    label: 'Configure',
+    items: [
+      { id: 'bank', label: 'Bank Connections', icon: Plug, allowedRoles: ['admin', 'operator'] },
+      { id: 'fleetcaps', label: 'Fleet Caps', icon: Globe, allowedRoles: ['admin'] },
+    ],
+  },
+  {
+    label: 'Admin',
+    items: [
+      { id: 'users', label: 'User Management', icon: Users, allowedRoles: ['admin'] },
+      { id: 'settings', label: 'Settings', icon: Settings, allowedRoles: ['admin'] },
+    ],
+  },
 ];
+
+const navItems: NavItem[] = navGroups.flatMap((g) => g.items);
 
 export function AppShell() {
   return (
@@ -112,6 +140,7 @@ function AppShellContent() {
   const [activityFeed, setActivityFeed] = useState<ActivityEvent[]>([]);
   const [fleetStatus, setFleetStatus] = useState<FleetStatus>('healthy');
   const [fleetSpend, setFleetSpend] = useState({ spent: 0, cap: 0 });
+  const [spendSummary, setSpendSummary] = useState<SpendSummary | null>(null);
   const [denialsLastHour, setDenialsLastHour] = useState(0);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [agentsFilter, setAgentsFilter] = useState<{ classId?: string; status?: string } | null>(null);
@@ -258,6 +287,7 @@ function AppShellContent() {
             setDenialsLastHour(sum.denials_last_hour ?? 0);
           }
         }).catch(() => {});
+        api.getSpendSummary().then(setSpendSummary).catch(() => {});
         break;
       case 'agents':
         api.getAgentClasses().then(setClasses).catch(() => {});
@@ -392,10 +422,6 @@ function AppShellContent() {
     return <LoginView />;
   }
 
-  const visibleNavItems = navItems.filter((item) =>
-    item.allowedRoles.includes(user.role as any)
-  );
-
   const getRoleBadge = (role: string) => {
     switch (role) {
       case 'admin':
@@ -435,27 +461,40 @@ function AppShellContent() {
         </div>
       </div>
 
-      <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
-        {visibleNavItems.map((item) => {
-          const Icon = item.icon;
-          const active = view === item.id;
+      <nav className="flex-1 p-2 space-y-3 overflow-y-auto">
+        {navGroups.map((group) => {
+          const visible = group.items.filter((item) => item.allowedRoles.includes(user.role as any));
+          if (visible.length === 0) return null;
           return (
-            <button
-              key={item.id}
-              onClick={() => {
-                setView(item.id);
-                setSidebarOpen(false);
-              }}
-              className={cn(
-                'w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-mono transition-all text-left cursor-pointer',
-                active
-                  ? 'bg-accent/10 text-accent font-semibold border border-accent/25 shadow-[0_0_12px_rgba(76,141,255,0.1)]'
-                  : 'text-ink-secondary hover:text-white hover:bg-white/[0.04]'
-              )}
-            >
-              <Icon className={cn('w-4 h-4', active ? 'text-accent' : 'text-ink-secondary')} />
-              <span>{item.label}</span>
-            </button>
+            <div key={group.label}>
+              <div className="px-3 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-ink-secondary/50">
+                {group.label}
+              </div>
+              <div className="space-y-1">
+                {visible.map((item) => {
+                  const Icon = item.icon;
+                  const active = view === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        setView(item.id);
+                        setSidebarOpen(false);
+                      }}
+                      className={cn(
+                        'w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-mono transition-all text-left cursor-pointer',
+                        active
+                          ? 'bg-accent/10 text-accent font-semibold border border-accent/25 shadow-[0_0_12px_rgba(76,141,255,0.1)]'
+                          : 'text-ink-secondary hover:text-white hover:bg-white/[0.04]'
+                      )}
+                    >
+                      <Icon className={cn('w-4 h-4', active ? 'text-accent' : 'text-ink-secondary')} />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
       </nav>
@@ -539,8 +578,8 @@ function AppShellContent() {
               <Menu className="w-5 h-5" />
             </button>
             <StatusBadge status={fleetStatus} />
-            <div className="h-4 w-[1px] bg-white/[0.06]" />
-            <div className="text-xs font-mono text-ink-secondary">
+            <div className="hidden sm:block h-4 w-[1px] bg-white/[0.06]" />
+            <div className="hidden sm:block text-xs font-mono text-ink-secondary">
               Active Fleet: <span className="text-white font-semibold">{instances.filter(i => i.status === 'active').length}</span> / {instances.length}
             </div>
           </div>
@@ -548,16 +587,17 @@ function AppShellContent() {
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => setShowHelpModal(true)}
-              className="px-2.5 py-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] text-ink-secondary hover:text-white hover:bg-white/[0.06] hover:border-white/[0.12] font-mono text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] text-ink-secondary hover:text-white hover:bg-white/[0.06] hover:border-white/[0.12] font-mono text-xs transition-all flex items-center gap-1.5 cursor-pointer"
               title="Getting Started Guide"
+              aria-label="Help"
             >
               <HelpCircle className="w-3.5 h-3.5 text-accent" />
-              <span>Help</span>
+              <span className="hidden sm:inline">Help</span>
             </button>
 
             <button
               onClick={() => setShowShortcutsModal(true)}
-              className="px-2.5 py-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] text-ink-secondary hover:text-white hover:bg-white/[0.06] hover:border-white/[0.12] font-mono text-xs transition-all flex items-center gap-1 cursor-pointer"
+              className="hidden sm:flex px-2.5 py-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] text-ink-secondary hover:text-white hover:bg-white/[0.06] hover:border-white/[0.12] font-mono text-xs transition-all items-center gap-1 cursor-pointer"
               title="Keyboard Shortcuts (?)"
             >
               <span className="text-[10px] text-accent">?</span>
@@ -598,6 +638,7 @@ function AppShellContent() {
               activityFeed={activityFeed}
               fleetStatus={fleetStatus}
               fleetSpend={fleetSpend}
+              spend={spendSummary}
               denialsLastHour={denialsLastHour}
               onAgentClick={navigateToAgentDetail}
               onNavigateAgents={navigateToAgents}

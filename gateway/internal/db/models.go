@@ -44,6 +44,8 @@ type AuditLog struct {
 	ResponseData         []byte        `json:"response_data"`
 	Decision             string        `json:"decision"`
 	DenyStage            pgtype.Text   `json:"deny_stage"`
+	DenyRule             pgtype.Text   `json:"deny_rule"`
+	DenyRef              pgtype.Text   `json:"deny_ref"`
 	Reason               pgtype.Text   `json:"reason"`
 	TotalLatencyMs       pgtype.Float8 `json:"total_latency_ms"`
 	KillswitchLatencyMs  pgtype.Float8 `json:"killswitch_latency_ms"`

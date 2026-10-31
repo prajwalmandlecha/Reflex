@@ -377,4 +377,3 @@ func RESTResponseToMCPResult(resp *http.Response) map[string]any {
 		"_meta":   meta,
 	}
 }
-
