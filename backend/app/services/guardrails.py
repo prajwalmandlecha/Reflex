@@ -506,6 +506,13 @@ async def split_and_apply_manifest(
                         """
                         INSERT INTO policies (name, scope, target_id, type, version, rego_source, visual_rules, status)
                         VALUES ($1, 'class', $2, 'visual', 1, $3, $4, 'active')
+                        ON CONFLICT (name, scope, COALESCE(target_id, '__global__')) DO UPDATE SET
+                            type = EXCLUDED.type,
+                            version = policies.version + 1,
+                            rego_source = EXCLUDED.rego_source,
+                            visual_rules = EXCLUDED.visual_rules,
+                            status = EXCLUDED.status,
+                            updated_at = NOW()
                         """,
                         f"{target_id}_guardrail",
                         target_id,
@@ -545,34 +552,26 @@ async def split_and_apply_manifest(
                     rule_dicts, target_id=None, scope="global", limits=manifest.limits
                 )
 
-                existing_pol = await conn.fetchrow(
-                    "SELECT id FROM policies WHERE scope = 'global' AND (target_id IS NULL OR target_id = '') LIMIT 1"
+                # Deterministic upsert on the canonical global policy. The
+                # global scope may hold several policies (e.g. a seeded Rego
+                # 'default'); renaming an arbitrary one collides on
+                # idx_policies_unique_scope — so always target the canonical
+                # 'global_guardrail' row by name via ON CONFLICT.
+                await conn.execute(
+                    """
+                    INSERT INTO policies (name, scope, target_id, type, version, rego_source, visual_rules, status)
+                    VALUES ('global_guardrail', 'global', NULL, 'visual', 1, $1, $2, 'active')
+                    ON CONFLICT (name, scope, COALESCE(target_id, '__global__')) DO UPDATE SET
+                        type = EXCLUDED.type,
+                        version = policies.version + 1,
+                        rego_source = EXCLUDED.rego_source,
+                        visual_rules = EXCLUDED.visual_rules,
+                        status = EXCLUDED.status,
+                        updated_at = NOW()
+                    """,
+                    rego_source,
+                    json.dumps(rule_dicts),
                 )
-                if existing_pol:
-                    await conn.execute(
-                        """
-                        UPDATE policies
-                        SET name = $1,
-                            visual_rules = $2,
-                            rego_source = $3,
-                            status = 'active',
-                            updated_at = NOW()
-                        WHERE id = $4
-                        """,
-                        "global_guardrail",
-                        json.dumps(rule_dicts),
-                        rego_source,
-                        existing_pol["id"],
-                    )
-                else:
-                    await conn.execute(
-                        """
-                        INSERT INTO policies (name, scope, target_id, type, version, rego_source, visual_rules, status)
-                        VALUES ('global_guardrail', 'global', NULL, 'visual', 1, $1, $2, 'active')
-                        """,
-                        rego_source,
-                        json.dumps(rule_dicts),
-                    )
 
             # Create version snapshot
             next_ver = await conn.fetchval(

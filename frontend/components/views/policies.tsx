@@ -111,7 +111,7 @@ schema_version: "1.0"
 metadata:
   name: "Strict Banking & Velocity Controls"
   scope: "global"
-  description: "Enforces business hours, strict micro-ceilings, and rapid velocity blocks"
+  description: "Blocks account freezes, caps transfers at $500, and enforces velocity limits"
 
 permissions:
   allowed_tools:
@@ -120,22 +120,20 @@ permissions:
     - bk-freeze
 
 rules:
-  - name: "Enforce Business Hours"
-    description: "Block all automated transfer actions outside 09:00-17:00"
-    action: bk-transfer
+  - name: "Block Account Freezes"
+    description: "Freezes are teller-only actions — agents may never freeze"
+    action: bk-freeze
     effect: deny
-    conditions:
-      - field: time
-        operator: outside_hours
-        value: "09:00-17:00"
+    conditions: []
 
-  - name: "Cap High Value Transactions"
+  - name: "Cap High Value Transfers"
+    description: "Agents cannot move more than $500 in a single transfer"
     action: bk-transfer
     effect: deny
     conditions:
-      - field: amount_cents
+      - field: amount
         operator: gt
-        value: 50000
+        value: 500
 
 limits:
   bk-transfer:
@@ -143,8 +141,8 @@ limits:
       max_calls: 5
       window_seconds: 60
     params:
-      amount_cents:
-        max: 50000
+      amount:
+        max: 500
         daily_cents: 250000
 
 shared_limits: {}
@@ -694,10 +692,10 @@ export function PoliciesView({
 
           <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>
-              Dynamic VS Code Schema:{' '}
-              <code className="text-cyan-400">/api/v1/guardrails/schema.json</code>
+              Autocomplete:{' '}
+              <span className="text-cyan-400">tool names, parameters &amp; ceilings</span>
             </span>
-            <span>Autocompletion active for {allTools.length} connected tools</span>
+            <span>Schema-aware for {allTools.length} connected tools</span>
           </div>
         </div>
 
