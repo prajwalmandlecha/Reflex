@@ -60,9 +60,9 @@ export function EmergencyStopControl({
         onClick={onConfirm}
         className={cn(
           'flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/20 px-4 py-2',
-          'font-mono text-xs font-bold uppercase tracking-widest text-emerald-400',
+          'font-mono text-xs font-bold text-emerald-400',
           'backdrop-blur-md transition-[background-color,color,border-color] hover:bg-emerald-500 hover:text-black shadow-[0_0_20px_-4px_rgba(52,211,153,0.4)] cursor-pointer',
-          compact && 'px-3 py-1.5 text-[10px]'
+          compact && 'px-3 py-1.5 text-[11px]'
         )}
       >
         <Play className={cn(compact ? 'h-3.5 w-3.5' : 'h-4 w-4')} />
@@ -81,10 +81,10 @@ export function EmergencyStopControl({
           }}
           className={cn(
             'group flex items-center gap-2 rounded-xl border border-signal-stopped/30 bg-signal-stopped/15 px-4 py-2',
-            'font-mono text-xs font-semibold uppercase tracking-widest text-signal-stopped',
+            'font-mono text-xs font-semibold text-signal-stopped',
             'backdrop-blur-md transition-[background-color,color,border-color] hover:bg-signal-stopped hover:text-white',
             'shadow-[0_0_20px_-4px_rgba(229,72,77,0.4)]',
-            compact && 'px-3 py-1.5 text-[10px]'
+            compact && 'px-3 py-1.5 text-[11px]'
           )}
         >
           <Octagon className={cn(compact ? 'h-3.5 w-3.5' : 'h-4 w-4')} />
@@ -93,9 +93,9 @@ export function EmergencyStopControl({
         <button
           onClick={() => setArmed(false)}
           className={cn(
-            'rounded-xl border border-white/[0.06] bg-white/5 px-3 py-2 font-mono text-xs uppercase tracking-widest text-ink-secondary backdrop-blur-md',
+            'rounded-xl border border-white/[0.06] bg-white/5 px-3 py-2 font-mono text-xs text-ink-secondary backdrop-blur-md',
             'transition-colors hover:text-ink-primary',
-            compact && 'px-2 py-1.5 text-[10px]'
+            compact && 'px-2 py-1.5 text-[11px]'
           )}
         >
           Disarm
@@ -114,8 +114,8 @@ export function EmergencyStopControl({
         onTouchEnd={cancelHold}
         className={cn(
           'group relative flex items-center gap-2 overflow-hidden rounded-xl border px-4 py-2',
-          'font-mono text-xs font-semibold uppercase tracking-widest backdrop-blur-md transition-[background-color,color,border-color]',
-          compact && 'px-3 py-1.5 text-[10px]',
+          'font-mono text-xs font-semibold backdrop-blur-md transition-[background-color,color,border-color]',
+          compact && 'px-3 py-1.5 text-[11px]',
           holding
             ? 'border-signal-stopped/40 bg-signal-stopped/10 text-signal-stopped shadow-[0_0_24px_-4px_rgba(229,72,77,0.4)]'
             : 'border-signal-stopped/20 bg-signal-stopped/5 text-signal-stopped/80 hover:border-signal-stopped/40 hover:bg-signal-stopped/10 hover:text-signal-stopped'
@@ -132,7 +132,7 @@ export function EmergencyStopControl({
         )}
       </button>
       {holding && (
-        <span className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[10px] uppercase tracking-widest text-signal-stopped">
+        <span className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[11px] text-signal-stopped">
           Hold to arm…
         </span>
       )}

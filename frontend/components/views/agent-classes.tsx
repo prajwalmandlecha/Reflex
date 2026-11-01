@@ -97,7 +97,7 @@ export function AgentClassesView({
     <div className="flex flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="font-mono text-sm uppercase tracking-widest text-ink-primary">
+          <h2 className="font-mono text-sm text-ink-primary">
             Agent Classes
           </h2>
           <p className="font-sans text-xs text-ink-secondary">
@@ -137,11 +137,11 @@ export function AgentClassesView({
                       </p>
                     </div>
                     <div className="flex flex-col items-end gap-1">
-                      <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                      <span className="text-xs text-ink-secondary">
                         {activeCount}/{cls.instanceCount || clsInstances.length} active
                       </span>
                       {unreachable.length > 0 && (
-                        <span className="inline-flex items-center rounded-full border border-signal-caution/20 bg-signal-caution/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-signal-caution">
+                        <span className="inline-flex items-center rounded-full border border-signal-caution/20 bg-signal-caution/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide text-signal-caution">
                           {unreachable.length} tool{unreachable.length !== 1 ? 's' : ''} unreachable
                         </span>
                       )}
@@ -153,7 +153,7 @@ export function AgentClassesView({
                   <div className="bg-white/[0.02] p-3">
                     <div className="flex items-center gap-1.5">
                       <Wrench className="h-3 w-3 text-ink-secondary" />
-                      <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                      <span className="text-xs text-ink-secondary">
                         Allowed Tools
                       </span>
                     </div>
@@ -165,8 +165,8 @@ export function AgentClassesView({
                             key={t}
                             title={isDown ? 'Currently unreachable (bank connection down)' : undefined}
                             className={isDown
-                              ? 'border border-signal-caution/30 bg-signal-caution/10 px-1.5 py-0.5 font-mono text-[10px] text-signal-caution rounded'
-                              : 'border border-cyan-500/20 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-400 rounded'
+                              ? 'border border-signal-caution/30 bg-signal-caution/10 px-1.5 py-0.5 font-mono text-[11px] text-signal-caution rounded'
+                              : 'border border-cyan-500/20 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[11px] text-cyan-400 rounded'
                             }
                           >
                             {t}
@@ -178,7 +178,7 @@ export function AgentClassesView({
                 <div className="bg-white/[0.02] p-3">
                     <div className="flex items-center gap-1.5">
                       <DollarSign className="h-3 w-3 text-ink-secondary" />
-                      <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                      <span className="text-xs text-ink-secondary">
                         Param Caps
                       </span>
                     </div>
@@ -193,14 +193,14 @@ export function AgentClassesView({
                 <div className="border-t border-white/5 p-3">
                   <div className="flex items-center gap-1.5">
                     <Clock className="h-3 w-3 text-ink-secondary" />
-                    <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                    <span className="text-xs text-ink-secondary">
                       Configured Constraints
                     </span>
                   </div>
                   <div className="mt-1.5 space-y-1.5 max-h-32 overflow-y-auto pr-1">
                     {Object.entries(cls.defaultConstraints || {}).length > 0 ? (
                       constraintChips(cls.defaultConstraints as Record<string, unknown>).map(({ tool, chips }) => (
-                        <div key={tool} className="font-mono text-[10px]">
+                        <div key={tool} className="font-mono text-[11px]">
                           <span className="text-cyan-400 font-semibold">{tool}</span>
                           <div className="mt-1 flex flex-wrap gap-1">
                             {chips.length === 0 ? (
@@ -220,7 +220,7 @@ export function AgentClassesView({
                         </div>
                       ))
                     ) : (
-                      <span className="font-mono text-[10px] text-ink-secondary">No custom constraints set.</span>
+                      <span className="text-xs text-ink-secondary">No custom constraints set.</span>
                     )}
                   </div>
                 </div>
@@ -230,7 +230,7 @@ export function AgentClassesView({
                     <Button
                       variant="ghost"
                       onClick={() => setEditClass(cls)}
-                      className="font-mono text-[10px] uppercase tracking-widest text-accent hover:bg-accent/10"
+                      className="font-mono text-[11px] text-accent hover:bg-accent/10"
                     >
                       <Settings2 className="mr-1 h-3 w-3" /> Edit class
                     </Button>
@@ -238,14 +238,14 @@ export function AgentClassesView({
                       <AlertDialogTrigger asChild>
                         <Button
                           variant="ghost"
-                          className="font-mono text-[10px] uppercase tracking-widest text-rose-400 hover:bg-rose-500/10"
+                          className="font-mono text-[11px] text-rose-400 hover:bg-rose-500/10"
                         >
                           <Trash2 className="mr-1 h-3 w-3" /> Delete
                         </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
                         <AlertDialogHeader>
-                          <AlertDialogTitle className="font-mono text-sm uppercase tracking-widest text-rose-400">
+                          <AlertDialogTitle className="font-mono text-sm text-rose-400">
                             Delete Agent Class '{cls.name}'?
                           </AlertDialogTitle>
                           <AlertDialogDescription className="font-sans text-xs text-ink-secondary">
@@ -280,7 +280,7 @@ export function AgentClassesView({
                         await api.reviveAgentClass(cls.id);
                         if (onRefresh) onRefresh();
                       }}
-                      className="font-mono text-[10px] uppercase tracking-widest text-signal-healthy hover:bg-signal-healthy/10"
+                      className="font-mono text-[11px] text-signal-healthy hover:bg-signal-healthy/10"
                     >
                       <CheckCircle2 className="mr-1 h-3 w-3" />
                       Reactivate Class
@@ -290,7 +290,7 @@ export function AgentClassesView({
                       <AlertDialogTrigger asChild>
                         <Button
                           variant="ghost"
-                          className="font-mono text-[10px] uppercase tracking-widest text-signal-stopped hover:bg-signal-stopped/10"
+                          className="font-mono text-[11px] text-signal-stopped hover:bg-signal-stopped/10"
                         >
                           <Ban className="mr-1 h-3 w-3" />
                           Revoke all instances
@@ -298,7 +298,7 @@ export function AgentClassesView({
                       </AlertDialogTrigger>
                       <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
                         <AlertDialogHeader>
-                          <AlertDialogTitle className="font-mono text-sm uppercase tracking-widest">
+                          <AlertDialogTitle className="font-mono text-sm">
                             Revoke all instances of {cls.name}?
                           </AlertDialogTitle>
                           <AlertDialogDescription className="font-sans text-xs text-ink-secondary">
@@ -334,7 +334,7 @@ export function AgentClassesView({
       ) : (
         <Panel className="p-12 text-center">
           <Wrench className="mx-auto h-8 w-8 text-ink-secondary/40 mb-3" />
-          <h3 className="font-mono text-sm uppercase tracking-widest text-ink-primary font-semibold">
+          <h3 className="font-mono text-sm text-ink-primary font-semibold">
             No Agent Classes Configured
           </h3>
           <p className="mt-1 font-sans text-xs text-ink-secondary max-w-sm mx-auto">
@@ -362,7 +362,7 @@ export function AgentClassesView({
       >
         <DialogContent className="max-w-2xl border-white/[0.06] bg-slate-950 text-white max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="font-mono text-sm uppercase tracking-widest text-ink-primary">
+            <DialogTitle className="font-mono text-sm text-ink-primary">
               {editClass ? `Edit Class: ${editClass.name}` : 'Create New Agent Class'}
             </DialogTitle>
           </DialogHeader>
@@ -524,7 +524,7 @@ function ClassForm({
         <div className="flex flex-wrap items-center justify-between gap-2 border border-white/5 bg-white/[0.02] p-2.5 rounded-lg">
           <div className="flex items-center gap-2">
             <Shield className="h-4 w-4 text-cyan-400" />
-            <span className="font-mono text-xs uppercase tracking-wider text-ink-primary font-semibold">
+            <span className="font-mono text-xs text-ink-primary font-semibold">
               Class Guardrail Profile ({classData.id})
             </span>
           </div>
@@ -580,7 +580,7 @@ function ClassForm({
       )}
 
       <div>
-        <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Class Display Name</Label>
+        <Label className="text-xs text-ink-secondary">Class Display Name</Label>
         <Input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -589,14 +589,14 @@ function ClassForm({
           required
         />
         {!classData && (
-          <p className="mt-1 font-mono text-[10px] text-ink-secondary">
+          <p className="mt-1 text-xs text-ink-secondary">
             ID: <span className="text-cyan-400">{name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || '—'}</span>
           </p>
         )}
       </div>
 
       <div>
-        <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Description</Label>
+        <Label className="text-xs text-ink-secondary">Description</Label>
         <Input
           value={description}
           onChange={(e) => setDescription(e.target.value)}
@@ -608,7 +608,7 @@ function ClassForm({
 
       <div>
         <div className="flex items-center justify-between mb-1.5">
-          <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+          <Label className="text-xs text-ink-secondary">
             Allowed Registered MCP Tools ({selectedTools.length} of {tools.length} selected)
           </Label>
           {tools.length > 0 && (
@@ -616,15 +616,15 @@ function ClassForm({
               <button
                 type="button"
                 onClick={handleSelectAllFiltered}
-                className="font-mono text-[10px] text-cyan-400 hover:underline cursor-pointer"
+                className="font-mono text-[11px] text-cyan-400 hover:underline cursor-pointer"
               >
                 Select {toolSearch || toolFilter !== 'all' ? 'matching' : 'all'}
               </button>
-              <span className="text-white/20 text-[10px]">·</span>
+              <span className="text-white/20 text-[11px]">·</span>
               <button
                 type="button"
                 onClick={handleDeselectAllFiltered}
-                className="font-mono text-[10px] text-rose-400 hover:underline cursor-pointer"
+                className="font-mono text-[11px] text-rose-400 hover:underline cursor-pointer"
               >
                 Deselect {toolSearch || toolFilter !== 'all' ? 'matching' : 'all'}
               </button>
@@ -654,7 +654,7 @@ function ClassForm({
                   </button>
                 )}
               </div>
-              <div className="flex rounded border border-white/[0.06] bg-slate-900/80 p-0.5 font-mono text-[10px]">
+              <div className="flex rounded border border-white/[0.06] bg-slate-900/80 p-0.5 font-mono text-[11px]">
                 <button
                   type="button"
                   onClick={() => setToolFilter('all')}
@@ -717,7 +717,7 @@ function ClassForm({
                           <span className="truncate">{t.name}</span>
                         </div>
                         {t.description && (
-                          <div className="font-mono text-[10px] text-ink-secondary/70 line-clamp-1 mt-0.5">
+                          <div className="text-xs text-ink-secondary/70 line-clamp-1 mt-0.5">
                             {t.description}
                           </div>
                         )}
@@ -804,7 +804,7 @@ function ClassForm({
       <Dialog open={showExportModal} onOpenChange={setShowExportModal}>
         <DialogContent className="max-w-2xl border-border bg-surface text-ink-primary">
           <DialogHeader>
-            <DialogTitle className="font-mono text-sm uppercase tracking-wider text-ink-primary">
+            <DialogTitle className="font-mono text-sm text-ink-primary">
               Export Guardrail Manifest ({classScope})
             </DialogTitle>
           </DialogHeader>
@@ -1066,7 +1066,7 @@ function VisualConstraintEditor({
             )}
           />
           <Clock className="h-4 w-4 text-cyan-400 shrink-0" />
-          <span className="font-mono text-xs uppercase tracking-widest text-ink-primary font-semibold">
+          <span className="font-mono text-xs text-ink-primary font-semibold">
             Dynamic Operational Constraints (Rate Limits & Parameter Spend Caps)
           </span>
         </CollapsibleTrigger>
@@ -1152,7 +1152,7 @@ function VisualConstraintEditor({
                 </div>
               ))
             ) : (
-              <span className="font-mono text-[10px] text-ink-secondary/60 block py-1">
+              <span className="text-xs text-ink-secondary/70 block py-1">
                 No tool rate limits or parameter caps configured yet. Use form below to add.
               </span>
             )}
@@ -1160,12 +1160,12 @@ function VisualConstraintEditor({
 
           {/* Add / Update Tool Constraint Form */}
           <div className="border border-white/5 bg-slate-950 p-2.5 rounded space-y-2">
-            <span className="font-mono text-[10px] uppercase tracking-widest text-cyan-400 font-semibold block">
+            <span className="font-mono text-[11px] text-cyan-400 font-semibold block">
               Configure Constraint for Scoped Tool
             </span>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <Label className="font-mono text-[10px] text-ink-secondary">Select Tool</Label>
+                <Label className="text-xs text-ink-secondary">Select Tool</Label>
                 <select
                   value={targetTool}
                   onChange={(e) => setTargetTool(e.target.value)}
@@ -1182,7 +1182,7 @@ function VisualConstraintEditor({
               </div>
 
               <div>
-                <Label className="font-mono text-[10px] text-ink-secondary">Parameter (from tool schema)</Label>
+                <Label className="text-xs text-ink-secondary">Parameter (from tool schema)</Label>
                 <select
                   value={paramName}
                   onChange={(e) => setParamName(e.target.value)}
@@ -1207,7 +1207,7 @@ function VisualConstraintEditor({
 
             {/* Per-Call Max Ceiling */}
             <div>
-              <Label className="font-mono text-[10px] text-ink-secondary">
+              <Label className="text-xs text-ink-secondary">
                 {paramName ? `Per-Call Max Ceiling for "${paramName}" ($)` : 'Per-Call Max Ceiling ($) — select param above'}
               </Label>
               <Input
@@ -1222,7 +1222,7 @@ function VisualConstraintEditor({
 
             {/* Time-Window Accumulation Caps Section (Dynamic Window + Scope + Limit Row) */}
             <div className="border border-white/5 bg-slate-900/60 p-2.5 rounded space-y-2">
-              <span className="font-mono text-[10px] text-ink-secondary uppercase tracking-widest font-semibold block">
+              <span className="text-xs text-ink-secondary font-semibold block">
                 {paramName ? `Time-Window Accumulation Caps for "${paramName}"` : 'Time-Window Accumulation Caps — select param above'}
               </span>
 
@@ -1271,7 +1271,7 @@ function VisualConstraintEditor({
               {/* Single Dynamic Input Row: Window + Scope + Amount + Add Button */}
               <div className="grid grid-cols-4 gap-2 items-end">
                 <div>
-                  <Label className="font-mono text-[10px] text-ink-secondary">Window</Label>
+                  <Label className="text-xs text-ink-secondary">Window</Label>
                   <select
                     value={accWindow}
                     onChange={(e) => setAccWindow(e.target.value as any)}
@@ -1285,7 +1285,7 @@ function VisualConstraintEditor({
                 </div>
 
                 <div>
-                  <Label className="font-mono text-[10px] text-ink-secondary">Scope</Label>
+                  <Label className="text-xs text-ink-secondary">Scope</Label>
                   <select
                     value={accScope}
                     onChange={(e) => setAccScope(e.target.value as any)}
@@ -1298,7 +1298,7 @@ function VisualConstraintEditor({
                 </div>
 
                 <div>
-                  <Label className="font-mono text-[10px] text-ink-secondary">Cap Limit ($)</Label>
+                  <Label className="text-xs text-ink-secondary">Cap Limit ($)</Label>
                   <Input
                     type="number"
                     value={accLimit}
@@ -1330,7 +1330,7 @@ function VisualConstraintEditor({
 
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <Label className="font-mono text-[10px] text-ink-secondary">Rate Limit Scope</Label>
+                <Label className="text-xs text-ink-secondary">Rate Limit Scope</Label>
                 <select
                   value={rlScope}
                   onChange={(e) => setRlScope(e.target.value as any)}
@@ -1341,7 +1341,7 @@ function VisualConstraintEditor({
                 </select>
               </div>
               <div>
-                <Label className="font-mono text-[10px] text-ink-secondary">Rate Limit (Max Calls)</Label>
+                <Label className="text-xs text-ink-secondary">Rate Limit (Max Calls)</Label>
                 <Input
                   type="number"
                   value={maxCalls}
@@ -1351,7 +1351,7 @@ function VisualConstraintEditor({
                 />
               </div>
               <div>
-                <Label className="font-mono text-[10px] text-ink-secondary">Window (Seconds)</Label>
+                <Label className="text-xs text-ink-secondary">Window (Seconds)</Label>
                 <Input
                   type="number"
                   value={windowSec}

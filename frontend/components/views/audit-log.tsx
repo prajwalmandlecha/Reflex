@@ -106,7 +106,7 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
     <div className="flex flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="font-mono text-sm uppercase tracking-widest text-ink-primary font-semibold">
+          <h2 className="font-mono text-sm text-ink-primary font-semibold">
             Audit Log & Cryptographic Verification
           </h2>
           <p className="font-sans text-xs text-ink-secondary">
@@ -239,7 +239,7 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                 <SelectItem value="deny">Deny</SelectItem>
               </SelectContent>
             </Select>
-            <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+            <span className="text-xs text-ink-secondary">
               {filtered.length} entries
             </span>
           </div>
@@ -254,7 +254,7 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                       (h) => (
                         <th
                           key={h}
-                          className="px-4 py-2.5 text-left font-mono text-[10px] uppercase tracking-widest text-ink-secondary"
+                          className="px-4 py-2.5 text-left text-xs text-ink-secondary"
                         >
                           {h}
                         </th>
@@ -273,16 +273,16 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                           'bg-signal-stopped/10 ring-1 ring-inset ring-signal-stopped/50'
                       )}
                     >
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-[10px] tabular text-ink-secondary/70">
+                      <td className="whitespace-nowrap px-4 py-2 font-mono text-[11px] tabular text-ink-secondary/70">
                         #{entry.id}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-[10px] text-ink-secondary tabular">
+                      <td className="whitespace-nowrap px-4 py-2 text-xs text-ink-secondary tabular">
                         {formatTimestamp(entry.timestamp)}
-                        <div className="text-[9px] text-ink-secondary/60">
+                        <div className="text-[11px] text-ink-secondary/60">
                           {formatDateTime(entry.timestamp)}
                         </div>
                       </td>
-                      <td className="px-4 py-2 font-mono text-[10px] text-accent font-medium">
+                      <td className="px-4 py-2 font-mono text-[11px] text-accent font-medium">
                         {entry.agentId === '-' ? '—' : entry.agentId}
                       </td>
                       <td className="px-4 py-2 font-mono text-xs text-ink-primary font-semibold">
@@ -291,7 +291,7 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                       <td className="px-4 py-2">
                         <span
                           className={cn(
-                            'font-mono text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-sm border',
+                            'font-mono text-[11px] font-bold px-2 py-0.5 rounded-sm border',
                             entry.decision === 'allow'
                               ? 'bg-signal-healthy/10 text-signal-healthy border-signal-healthy/30'
                               : 'bg-signal-stopped/10 text-signal-stopped border-signal-stopped/30'
@@ -303,7 +303,7 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                       <td className="max-w-[300px] px-4 py-2 font-sans text-[11px] text-ink-secondary">
                         {entry.deny_rule && (
                           <span
-                            className="mr-1.5 inline-block rounded border border-white/[0.08] bg-white/[0.03] px-1 py-0.5 font-mono text-[9px] uppercase tracking-wider text-ink-secondary"
+                            className="mr-1.5 inline-block rounded border border-white/[0.08] bg-white/[0.03] px-1 py-0.5 text-xs text-ink-secondary"
                             title={`Deny rule${entry.deny_ref ? ` — ref: ${entry.deny_ref}` : ''}`}
                           >
                             {entry.denyStage || 'deny'}
@@ -312,14 +312,14 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                         )}
                         {entry.reason}
                         {entry.oldValue && entry.newValue && (
-                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px]">
+                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px]">
                             <span className="text-signal-stopped">{entry.oldValue}</span>
                             <ArrowRight className="h-3 w-3 text-ink-secondary" />
                             <span className="text-signal-healthy">{entry.newValue}</span>
                           </div>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-[10px] text-ink-secondary tabular">
+                      <td className="whitespace-nowrap px-4 py-2 text-xs text-ink-secondary tabular">
                         {entry.latencyMs || entry.total_latency_ms ? `${entry.latencyMs || entry.total_latency_ms}ms` : '—'}
                       </td>
                     </tr>
@@ -349,7 +349,7 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                     {['ID', 'Timestamp', 'Operator / Actor', 'Action', 'Target Resource', 'Event Details'].map((h) => (
                       <th
                         key={h}
-                        className="px-4 py-2.5 text-left font-mono text-[10px] uppercase tracking-widest text-ink-secondary"
+                        className="px-4 py-2.5 text-left text-xs text-ink-secondary"
                       >
                         {h}
                       </th>
@@ -359,24 +359,24 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                 <tbody>
                   {systemLogs.map((item) => (
                     <tr key={item.id} className="border-b border-white/5 hover:bg-white/5">
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-[10px] tabular text-ink-secondary/70">
+                      <td className="whitespace-nowrap px-4 py-2 font-mono text-[11px] tabular text-ink-secondary/70">
                         #{item.id}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-[10px] text-ink-secondary tabular">
+                      <td className="whitespace-nowrap px-4 py-2 text-xs text-ink-secondary tabular">
                         {item.created_at ? formatDateTime(item.created_at) : '—'}
                       </td>
                       <td className="px-4 py-2 font-mono text-xs text-accent font-medium">
                         {item.actor_email || item.actor_id}
                       </td>
                       <td className="px-4 py-2">
-                        <span className="font-mono text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-sm border border-accent/30 bg-accent/10 text-accent">
+                        <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-sm border border-accent/30 bg-accent/10 text-accent">
                           {item.action}
                         </span>
                       </td>
                       <td className="px-4 py-2 font-mono text-xs text-ink-primary">
                         {item.target_email || item.target_id || '—'}
                       </td>
-                      <td className="max-w-[300px] px-4 py-2 font-mono text-[10px] text-ink-secondary">
+                      <td className="max-w-[300px] px-4 py-2 text-xs text-ink-secondary">
                         {item.details && typeof item.details === 'object' && Object.keys(item.details).length > 0 ? (
                           <div className="space-y-0.5">
                             {Object.entries(item.details).map(([k, v]) => (

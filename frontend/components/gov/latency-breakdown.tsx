@@ -61,7 +61,7 @@ export function LatencyBreakdownBar({
         />
       </div>
 
-      <div className="grid grid-cols-5 gap-2 text-[10px] font-mono">
+      <div className="grid grid-cols-5 gap-2 text-[11px] font-mono">
         <div className="flex items-center gap-1 text-amber-400">
           <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
           <span>Kill: {killswitchMs.toFixed(2)}ms</span>

@@ -103,7 +103,7 @@ export function RuleCard({
   return (
     <div
       className={cn(
-        "rounded-lg border transition-all duration-200 overflow-hidden",
+        "rounded-lg border transition-colors duration-200 overflow-hidden",
         expanded
           ? "border-accent/40 bg-slate-900/90 shadow-lg"
           : "border-white/10 bg-slate-950/70 hover:border-white/20"
@@ -148,14 +148,14 @@ export function RuleCard({
           </span>
 
           {/* Condition summary */}
-          <span className="font-mono text-[11px] text-ink-secondary truncate max-w-md hidden sm:inline">
+          <span className="text-xs text-ink-secondary truncate max-w-md hidden sm:inline">
             {formatSummary()}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
           {rule.conditions.length > 0 && (
-            <span className="rounded bg-white/5 px-2 py-0.5 font-mono text-[10px] text-ink-secondary border border-white/5">
+            <span className="rounded bg-white/5 px-2 py-0.5 text-xs text-ink-secondary border border-white/5">
               {rule.conditions.length}{" "}
               {rule.conditions.length === 1 ? "condition" : "conditions"}
             </span>
@@ -180,7 +180,7 @@ export function RuleCard({
         <div className="border-t border-white/10 bg-black/20 p-4 space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary mb-1 block">
+              <Label className="text-xs text-ink-secondary mb-1 block">
                 Target Tool Action
               </Label>
               <Select
@@ -202,7 +202,7 @@ export function RuleCard({
             </div>
 
             <div>
-              <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary mb-1 block">
+              <Label className="text-xs text-ink-secondary mb-1 block">
                 Enforcement Effect
               </Label>
               <Select
@@ -224,7 +224,7 @@ export function RuleCard({
             </div>
 
             <div>
-              <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary mb-1 block">
+              <Label className="text-xs text-ink-secondary mb-1 block">
                 Rule Label / Purpose
               </Label>
               <Input
@@ -239,13 +239,13 @@ export function RuleCard({
           {/* Conditions Section */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+              <span className="text-xs text-ink-secondary">
                 Rule Conditions (AND)
               </span>
               <button
                 type="button"
                 onClick={addCondition}
-                className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-accent hover:underline"
+                className="flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
               >
                 <Plus className="h-3 w-3" /> Add Condition
               </button>

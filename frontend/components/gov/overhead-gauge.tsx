@@ -47,7 +47,7 @@ export function OverheadGauge({ overheadMs, totalMs }: OverheadGaugeProps) {
         </svg>
         <div className="absolute flex flex-col items-center justify-center text-center">
           <span className="text-xl font-bold font-mono text-white">{clampedPct.toFixed(1)}%</span>
-          <span className="text-[10px] text-gray-400 font-mono">Overhead</span>
+          <span className="text-[11px] text-gray-400 font-mono">Overhead</span>
         </div>
       </div>
 

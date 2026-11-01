@@ -176,7 +176,7 @@ export function FleetRadar({
         ].map((l) => (
           <div key={l.label} className="flex items-center gap-1.5">
             <span className="inline-block h-2 w-2 rounded-full" style={{ background: l.color }} />
-            <span className="font-mono text-[9px] uppercase tracking-widest text-ink-secondary">
+            <span className="text-xs text-ink-secondary">
               {l.label}
             </span>
           </div>
@@ -187,7 +187,7 @@ export function FleetRadar({
       <div className="absolute right-0 top-0 flex flex-col gap-0.5 text-right">
         {classes.map((c, i) => (
           <div key={c.id} className="flex items-center justify-end gap-1.5">
-            <span className="font-mono text-[9px] uppercase tracking-wider text-ink-secondary">
+            <span className="text-xs text-ink-secondary">
               {c.name}
             </span>
             <span className="inline-block h-px w-4" style={{ background: '#4C8DFF', opacity: 0.3 + i * 0.1 }} />

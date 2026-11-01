@@ -454,7 +454,7 @@ export function PoliciesView({
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
             <Shield className="h-5 w-5 text-cyan-400" />
-            <h2 className="font-mono text-base font-bold uppercase tracking-widest text-ink-primary">
+            <h2 className="font-mono text-base font-bold text-ink-primary">
               Fleet Guardrails
             </h2>
             {latestVersion && (
@@ -598,7 +598,7 @@ export function PoliciesView({
           {/* Quick Snippet Bar & Template Selector */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 pb-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
+              <span className="mr-1 text-xs text-ink-secondary">
                 Insert Snippet:
               </span>
               <Button
@@ -609,7 +609,7 @@ export function PoliciesView({
                     '  - name: "Block rule"\n    action: bk-transfer\n    effect: deny\n    conditions:\n      - field: amount_cents\n        operator: gt\n        value: 100000'
                   )
                 }
-                className="h-6 border-white/10 bg-white/5 px-2 font-mono text-[11px] text-ink-secondary hover:text-cyan-300"
+                className="h-6 border-white/10 bg-white/5 px-2 text-xs text-ink-secondary hover:text-cyan-300"
               >
                 + Rule
               </Button>
@@ -621,7 +621,7 @@ export function PoliciesView({
                     '    params:\n      amount_cents:\n        max: 100000\n        daily_cents: 5000000'
                   )
                 }
-                className="h-6 border-white/10 bg-white/5 px-2 font-mono text-[11px] text-ink-secondary hover:text-cyan-300"
+                className="h-6 border-white/10 bg-white/5 px-2 text-xs text-ink-secondary hover:text-cyan-300"
               >
                 + Ceiling
               </Button>
@@ -633,7 +633,7 @@ export function PoliciesView({
                     '    rate_limit:\n      max_calls: 30\n      window_seconds: 60'
                   )
                 }
-                className="h-6 border-white/10 bg-white/5 px-2 font-mono text-[11px] text-ink-secondary hover:text-cyan-300"
+                className="h-6 border-white/10 bg-white/5 px-2 text-xs text-ink-secondary hover:text-cyan-300"
               >
                 + Rate Limit
               </Button>
@@ -645,7 +645,7 @@ export function PoliciesView({
                     '  - name: "Enforce Business Hours"\n    action: bk-transfer\n    effect: deny\n    conditions:\n      - field: time\n        operator: outside_hours\n        value: "09:00-17:00"'
                   )
                 }
-                className="h-6 border-white/10 bg-white/5 px-2 font-mono text-[11px] text-ink-secondary hover:text-cyan-300"
+                className="h-6 border-white/10 bg-white/5 px-2 text-xs text-ink-secondary hover:text-cyan-300"
               >
                 + Hours
               </Button>
@@ -692,7 +692,7 @@ export function PoliciesView({
             />
           </div>
 
-          <div className="flex items-center justify-between font-mono text-[11px] text-ink-secondary">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>
               Dynamic VS Code Schema:{' '}
               <code className="text-cyan-400">/api/v1/guardrails/schema.json</code>
@@ -708,7 +708,7 @@ export function PoliciesView({
             <div className="flex items-center justify-between border-b border-white/5 pb-2">
               <div className="flex items-center gap-2">
                 <Code2 className="h-4 w-4 text-cyan-400" />
-                <span className="font-mono text-xs font-bold uppercase tracking-widest text-ink-primary">
+                <span className="font-mono text-xs font-bold text-ink-primary">
                   Live OPA Rego Compiler
                 </span>
               </div>
@@ -738,7 +738,7 @@ export function PoliciesView({
               </div>
             ) : (
               <div className="space-y-2">
-                <div className="flex items-center justify-between font-mono text-[11px] text-ink-secondary">
+                <div className="flex items-center justify-between text-xs text-ink-secondary">
                   <span>Compiled Rego Rules:</span>
                   <button
                     type="button"
@@ -763,11 +763,11 @@ export function PoliciesView({
             <div className="flex items-center justify-between border-b border-white/5 pb-2">
               <div className="flex items-center gap-2">
                 <FlaskConical className="h-4 w-4 text-accent" />
-                <span className="font-mono text-xs font-bold uppercase tracking-widest text-ink-primary">
+                <span className="font-mono text-xs font-bold text-ink-primary">
                   Interactive Test Sandbox
                 </span>
               </div>
-              <div className="flex items-center rounded border border-white/10 bg-slate-900 p-0.5 font-mono text-[10px]">
+              <div className="flex items-center rounded border border-white/10 bg-slate-900 p-0.5 font-mono text-[11px]">
                 <button
                   type="button"
                   onClick={() => setTestMode('quick')}
@@ -793,7 +793,7 @@ export function PoliciesView({
 
             <div className="space-y-3">
               <div>
-                <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                <Label className="text-xs text-ink-secondary">
                   Target Tool Action
                 </Label>
                 <Select value={testToolAction} onValueChange={setTestToolAction}>
@@ -827,7 +827,7 @@ export function PoliciesView({
                     onChange={(e) => setTestAmount(Number(e.target.value))}
                     className="w-full accent-cyan-400"
                   />
-                  <div className="flex justify-between font-mono text-[10px] text-ink-secondary/60">
+                  <div className="flex justify-between text-xs text-ink-secondary/70">
                     <span>$10</span>
                     <span>$1,000 (Floor)</span>
                     <span>$3,000</span>
@@ -835,7 +835,7 @@ export function PoliciesView({
                 </div>
               ) : (
                 <div>
-                  <Label className="font-mono text-[10px] uppercase text-ink-secondary">Arguments JSON</Label>
+                  <Label className="font-mono text-[11px] uppercase text-ink-secondary">Arguments JSON</Label>
                   <textarea
                     value={testParamsJson}
                     onChange={(e) => setTestParamsJson(e.target.value)}
@@ -869,7 +869,7 @@ export function PoliciesView({
                   <span className="font-mono text-xs font-bold uppercase tracking-wider">
                     OPA Decision: {testDecision.decision}
                   </span>
-                  <span className="font-mono text-[10px] uppercase opacity-75">
+                  <span className="font-mono text-[11px] uppercase opacity-75">
                     {testDecision.allowed ? 'Permitted' : 'Blocked'}
                   </span>
                 </div>
@@ -912,7 +912,7 @@ export function PoliciesView({
       <Dialog open={showExportModal} onOpenChange={setShowExportModal}>
         <DialogContent className="max-w-2xl border-border bg-surface text-ink-primary">
           <DialogHeader>
-            <DialogTitle className="font-mono text-sm uppercase tracking-wider text-ink-primary">
+            <DialogTitle className="font-mono text-sm text-ink-primary">
               Export Guardrail Manifest ({activeScope})
             </DialogTitle>
           </DialogHeader>
@@ -930,7 +930,7 @@ export function PoliciesView({
       <Dialog open={showDiffModal} onOpenChange={setShowDiffModal}>
         <DialogContent className="max-w-3xl border-border bg-slate-950 text-white">
           <DialogHeader>
-            <DialogTitle className="font-mono text-sm uppercase tracking-wider text-white">
+            <DialogTitle className="font-mono text-sm text-white">
               Diff: Editor vs Active Live Gateway ({activeScope})
             </DialogTitle>
           </DialogHeader>
@@ -939,7 +939,7 @@ export function PoliciesView({
               <span className="font-mono text-xs font-semibold text-amber-400 block mb-1">
                 Active Live Version
               </span>
-              <pre className="h-96 overflow-auto rounded border border-white/10 bg-slate-900 p-2.5 font-mono text-[11px] text-ink-secondary">
+              <pre className="h-96 overflow-auto rounded border border-white/10 bg-slate-900 p-2.5 text-xs text-ink-secondary">
                 {liveYaml}
               </pre>
             </div>

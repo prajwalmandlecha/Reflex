@@ -14,13 +14,13 @@ type SystemHealth = { gateway: string; redis: string; opa: string; database: str
 function EngineStatus({ status }: { status?: string }) {
   if (!status) {
     return (
-      <span className="font-mono text-[10px] uppercase text-ink-secondary font-semibold">Checking…</span>
+      <span className="font-mono text-[11px] uppercase text-ink-secondary font-semibold">Checking…</span>
     );
   }
   const down = status === 'unreachable';
   return (
     <span
-      className={`flex items-center gap-1 font-mono text-[10px] uppercase font-semibold ${
+      className={`flex items-center gap-1 font-mono text-[11px] uppercase font-semibold ${
         down ? 'text-signal-stopped' : 'text-signal-healthy'
       }`}
     >
@@ -62,7 +62,7 @@ export function SettingsView({ operator }: { operator: string }) {
   return (
     <div className="flex flex-col gap-4 p-4">
       <div>
-        <h2 className="font-mono text-sm uppercase tracking-widest text-ink-primary font-semibold">
+        <h2 className="font-mono text-sm text-ink-primary font-semibold">
           Platform Settings & Engine Health
         </h2>
         <p className="font-sans text-xs text-ink-secondary">
@@ -80,7 +80,7 @@ export function SettingsView({ operator }: { operator: string }) {
               </div>
               <div>
                 <div className="font-mono text-sm text-ink-primary font-semibold">{user?.full_name || operator}</div>
-                <div className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                <div className="text-xs text-ink-secondary">
                   {roleTitle}
                 </div>
               </div>
@@ -88,7 +88,7 @@ export function SettingsView({ operator }: { operator: string }) {
 
             <div className="space-y-2 border-t border-white/5 pt-3">
               <div>
-                <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                <Label className="text-xs text-ink-secondary">
                   Authenticated Email
                 </Label>
                 <div className="mt-1 flex items-center gap-2">
@@ -98,13 +98,13 @@ export function SettingsView({ operator }: { operator: string }) {
               </div>
 
               <div>
-                <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                <Label className="text-xs text-ink-secondary">
                   RBAC Role & Scope
                 </Label>
                 <div className="mt-1 flex items-center gap-2">
                   <Shield className="h-3.5 w-3.5 text-signal-healthy" />
                   <span className="font-mono text-xs text-signal-healthy font-semibold uppercase">{user?.role || 'operator'}</span>
-                  <span className="font-mono text-[10px] text-ink-secondary">({(user?.permissions || []).length} permissions active)</span>
+                  <span className="text-xs text-ink-secondary">({(user?.permissions || []).length} permissions active)</span>
                 </div>
               </div>
             </div>
@@ -119,7 +119,7 @@ export function SettingsView({ operator }: { operator: string }) {
                 <Server className="h-4 w-4 text-accent" />
                 <div>
                   <div className="font-mono text-xs text-ink-primary font-medium">AGP Gateway Proxy Engine</div>
-                  <div className="font-mono text-[10px] text-ink-secondary">Go Interceptor</div>
+                  <div className="text-xs text-ink-secondary">Go Interceptor</div>
                 </div>
               </div>
               <EngineStatus status={health?.gateway} />
@@ -130,7 +130,7 @@ export function SettingsView({ operator }: { operator: string }) {
                 <Database className="h-4 w-4 text-accent" />
                 <div>
                   <div className="font-mono text-xs text-ink-primary font-medium">Redis Killswitch & State Cache</div>
-                  <div className="font-mono text-[10px] text-ink-secondary">Pub/Sub Real-time Synced</div>
+                  <div className="text-xs text-ink-secondary">Pub/Sub Real-time Synced</div>
                 </div>
               </div>
               <EngineStatus status={health?.redis} />
@@ -141,7 +141,7 @@ export function SettingsView({ operator }: { operator: string }) {
                 <Cpu className="h-4 w-4 text-accent" />
                 <div>
                   <div className="font-mono text-xs text-ink-primary font-medium">Open Policy Agent (OPA)</div>
-                  <div className="font-mono text-[10px] text-ink-secondary">Embedded Rego Evaluator</div>
+                  <div className="text-xs text-ink-secondary">Embedded Rego Evaluator</div>
                 </div>
               </div>
               <EngineStatus status={health?.opa} />
@@ -149,34 +149,6 @@ export function SettingsView({ operator }: { operator: string }) {
           </div>
         </Panel>
 
-        {/* Global Security & Failure Mode Defaults */}
-        <Panel title="Platform Security & Failure Mode Defaults" className="lg:col-span-2">
-          <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-3">
-            <div className="rounded-lg border border-white/5 bg-slate-950 p-3">
-              <div className="font-mono text-xs text-ink-primary font-semibold">Default Failure Mode</div>
-              <div className="mt-1 font-mono text-[11px] text-signal-stopped font-bold uppercase">FAIL-CLOSED (Strict Security)</div>
-              <p className="mt-1 font-sans text-[11px] text-ink-secondary">
-                If an upstream service times out or errors out, the Gateway defaults to denying execution.
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-white/5 bg-slate-950 p-3">
-              <div className="font-mono text-xs text-ink-primary font-semibold">Audit Chain Security</div>
-              <div className="mt-1 font-mono text-[11px] text-signal-healthy font-bold uppercase">SHA-256 Hash Chained</div>
-              <p className="mt-1 font-sans text-[11px] text-ink-secondary">
-                Every audit record is cryptographically signed with previous entry hashes to prevent database tampering.
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-white/5 bg-slate-950 p-3">
-              <div className="font-mono text-xs text-ink-primary font-semibold">Killswitch Propagation</div>
-              <div className="mt-1 font-mono text-[11px] text-accent font-bold uppercase">Redis Pub/Sub Fan-out</div>
-              <p className="mt-1 font-sans text-[11px] text-ink-secondary">
-                Emergency agent revocations propagate instantly across Gateway nodes via Redis Pub/Sub.
-              </p>
-            </div>
-          </div>
-        </Panel>
 
       </div>
     </div>

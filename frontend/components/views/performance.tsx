@@ -37,7 +37,7 @@ export function PerformanceView() {
       {/* Header */}
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="font-mono text-sm uppercase tracking-widest text-ink-primary font-bold">
+          <h1 className="font-mono text-sm text-ink-primary font-bold">
             Performance & Latency Instrumentation
           </h1>
           <p className="font-sans text-xs text-ink-secondary mt-0.5">
@@ -57,7 +57,7 @@ export function PerformanceView() {
       {noLiveTraffic ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/[0.08] bg-slate-900/40 p-12 text-center">
           <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-signal-caution" />
-          <p className="font-mono text-xs font-semibold uppercase tracking-widest text-ink-primary">
+          <p className="font-mono text-xs font-semibold text-ink-primary">
             No live traffic in this window
           </p>
           <p className="max-w-md font-sans text-xs leading-relaxed text-ink-secondary">
@@ -72,7 +72,7 @@ export function PerformanceView() {
       {/* Top Stat Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border border-border bg-slate-900/80 p-4">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Total Requests</p>
+          <p className="text-xs text-ink-secondary">Total Requests</p>
           <p className="mt-1 font-mono text-2xl font-bold text-white">
             {currentMetrics?.total_requests || 0}
           </p>
@@ -83,31 +83,31 @@ export function PerformanceView() {
         </div>
 
         <div className="rounded-lg border border-border bg-slate-900/80 p-4">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Governance Overhead (p50)</p>
+          <p className="text-xs text-ink-secondary">Governance Overhead (p50)</p>
           <p className="mt-1 font-mono text-2xl font-bold text-amber-400">
             {overheadP50.toFixed(2)}ms
           </p>
-          <p className="mt-2 font-mono text-[10px] text-ink-secondary/70">
+          <p className="mt-2 text-xs text-ink-secondary/70">
             Killswitch + Constraint + OPA + Spend
           </p>
         </div>
 
         <div className="rounded-lg border border-border bg-slate-900/80 p-4">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Downstream Bank Hop (p50)</p>
+          <p className="text-xs text-ink-secondary">Downstream Bank Hop (p50)</p>
           <p className="mt-1 font-mono text-2xl font-bold text-emerald-400">
             {downstreamP50.toFixed(2)}ms
           </p>
-          <p className="mt-2 font-mono text-[10px] text-ink-secondary/70">
+          <p className="mt-2 text-xs text-ink-secondary/70">
             Bank MCP / REST Target Latency
           </p>
         </div>
 
         <div className="rounded-lg border border-border bg-slate-900/80 p-4">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Total Request Time (p50)</p>
+          <p className="text-xs text-ink-secondary">Total Request Time (p50)</p>
           <p className="mt-1 font-mono text-2xl font-bold text-accent">
             {totalP50.toFixed(2)}ms
           </p>
-          <p className="mt-2 font-mono text-[10px] text-ink-secondary/70">
+          <p className="mt-2 text-xs text-ink-secondary/70">
             End-to-End Interceptor Latency
           </p>
         </div>
@@ -121,7 +121,7 @@ export function PerformanceView() {
 
         <div className="lg:col-span-2 rounded-lg border border-border bg-slate-900/80 p-5 flex flex-col justify-between">
           <div>
-            <h3 className="font-mono text-xs uppercase tracking-widest font-semibold text-white mb-1">
+            <h3 className="font-mono text-xs font-semibold text-white mb-1">
               Median Latency Stacked Breakdown
             </h3>
             <p className="font-sans text-xs text-ink-secondary mb-4">
@@ -139,7 +139,7 @@ export function PerformanceView() {
 
           <div className="mt-6 pt-4 border-t border-white/[0.06] grid grid-cols-2 gap-4 font-mono text-xs">
             <div>
-              <span className="text-ink-secondary uppercase tracking-widest text-[10px]">Denials by Stage:</span>
+              <span className="text-ink-secondary text-[11px]">Denials by Stage:</span>
               <div className="mt-2 space-y-1">
                 {Object.entries(currentMetrics?.deny_by_stage || {}).map(([st, cnt]) => (
                   <div key={st} className="flex justify-between text-ink-primary">
@@ -154,11 +154,11 @@ export function PerformanceView() {
             </div>
 
             <div>
-              <span className="text-ink-secondary uppercase tracking-widest text-[10px]">95th Percentile Overhead:</span>
+              <span className="text-ink-secondary text-[11px]">95th Percentile Overhead:</span>
               <p className="mt-1 font-mono text-xl font-bold text-amber-300">
                 {(p['governance_overhead_ms']?.p95 || 0).toFixed(2)}ms
               </p>
-              <p className="font-mono text-[10px] text-ink-secondary/70">
+              <p className="text-xs text-ink-secondary/70">
                 P99: {(p['governance_overhead_ms']?.p99 || 0).toFixed(2)}ms
               </p>
             </div>

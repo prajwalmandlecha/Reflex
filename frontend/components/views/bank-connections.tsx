@@ -11,11 +11,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -91,7 +86,7 @@ export function BankConnectionsView({
     <div className="flex flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="font-mono text-sm uppercase tracking-widest text-ink-primary">
+          <h2 className="font-mono text-sm text-ink-primary">
             Bank Connections & MCP Servers
           </h2>
           <p className="font-sans text-xs text-ink-secondary">
@@ -122,7 +117,7 @@ export function BankConnectionsView({
                     <div className="truncate font-mono text-sm font-semibold text-ink-primary">
                       {conn.name}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-ink-secondary">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-secondary">
                       <span>{conn.sourceType === 'native_mcp' ? 'Native MCP' : 'OpenAPI Proxy'}</span>
                       <span>·</span>
                       <span>{conn.toolCount || (conn.tools ? conn.tools.length : 0)} tools</span>
@@ -142,12 +137,12 @@ export function BankConnectionsView({
                       )}
                     </div>
                     {conn.mcpUrl && (
-                      <div className="mt-1 font-mono text-[11px] text-ink-secondary/70 truncate max-w-sm">
+                      <div className="mt-1 text-xs text-ink-secondary/70 truncate max-w-sm">
                         {conn.mcpUrl}
                       </div>
                     )}
                     {conn.baseUrl && !conn.mcpUrl && (
-                      <div className="mt-1 font-mono text-[11px] text-ink-secondary/70 truncate max-w-sm">
+                      <div className="mt-1 text-xs text-ink-secondary/70 truncate max-w-sm">
                         REST: {conn.baseUrl}
                       </div>
                     )}
@@ -180,11 +175,11 @@ export function BankConnectionsView({
               {(conn.tools?.length ?? 0) > 0 ? (
                 <div className="p-3">
                   <div className="flex items-center justify-between mb-2">
-                    <div className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                    <div className="text-xs text-ink-secondary">
                       Exposed MCP Tools ({conn.tools?.filter((t) => t.exposed).length} / {conn.tools?.length})
                     </div>
                     {conn.tools?.some((t) => t.sensitive_response) && (
-                      <div className="flex items-center gap-1 font-mono text-[10px] text-amber-400">
+                      <div className="flex items-center gap-1 font-mono text-[11px] text-amber-400">
                         <ShieldAlert className="h-3 w-3" />
                         {conn.tools?.filter((t) => t.sensitive_response).length} redacted
                       </div>
@@ -210,17 +205,17 @@ export function BankConnectionsView({
 
               {conn.sourceType === 'native_mcp' && (conn.resources?.length ?? 0) > 0 && (
                 <div className="border-t border-white/5 p-3">
-                  <div className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary mb-2">
+                  <div className="text-xs text-ink-secondary mb-2">
                     MCP Resources ({conn.resources?.filter((r) => r.exposed).length} / {conn.resources?.length})
                   </div>
                   <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
                     {conn.resources?.map((res) => (
                       <div key={res.id} className="flex items-center gap-2 border border-white/5 bg-white/[0.02] p-1.5 rounded">
-                        <span className="rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold bg-sky-500/15 text-sky-400">
+                        <span className="rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold bg-sky-500/15 text-sky-400">
                           RES
                         </span>
                         <span className="font-mono text-xs text-ink-primary font-medium">{res.name || res.uri}</span>
-                        <span className="truncate font-mono text-[10px] text-ink-secondary flex-1">{res.uri}</span>
+                        <span className="truncate text-xs text-ink-secondary flex-1">{res.uri}</span>
                       </div>
                     ))}
                   </div>
@@ -229,17 +224,17 @@ export function BankConnectionsView({
 
               {conn.sourceType === 'native_mcp' && (conn.prompts?.length ?? 0) > 0 && (
                 <div className="border-t border-white/5 p-3">
-                  <div className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary mb-2">
+                  <div className="text-xs text-ink-secondary mb-2">
                     MCP Prompts ({conn.prompts?.filter((p) => p.exposed).length} / {conn.prompts?.length})
                   </div>
                   <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
                     {conn.prompts?.map((pr) => (
                       <div key={pr.id} className="flex items-center gap-2 border border-white/5 bg-white/[0.02] p-1.5 rounded">
-                        <span className="rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold bg-violet-500/15 text-violet-400">
+                        <span className="rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold bg-violet-500/15 text-violet-400">
                           PROMPT
                         </span>
                         <span className="font-mono text-xs text-ink-primary font-medium">{pr.name}</span>
-                        <span className="truncate font-mono text-[10px] text-ink-secondary flex-1">{pr.description}</span>
+                        <span className="truncate text-xs text-ink-secondary flex-1">{pr.description}</span>
                       </div>
                     ))}
                   </div>
@@ -252,14 +247,14 @@ export function BankConnectionsView({
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2 font-mono text-[10px] uppercase tracking-widest text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                      className="h-7 px-2 font-mono text-[11px] text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                     >
                       <Trash2 className="mr-1 h-3 w-3" /> Remove Server Connection
                     </Button>
                   </AlertDialogTrigger>
                   <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
                     <AlertDialogHeader>
-                      <AlertDialogTitle className="font-mono text-sm uppercase tracking-widest text-rose-400">
+                      <AlertDialogTitle className="font-mono text-sm text-rose-400">
                         Remove Connection '{conn.name}'?
                       </AlertDialogTitle>
                       <AlertDialogDescription className="font-sans text-xs text-ink-secondary">
@@ -293,7 +288,7 @@ export function BankConnectionsView({
       ) : isLoading ? (
         <Panel className="p-12 text-center">
           <Loader2 className="mx-auto h-8 w-8 animate-spin text-accent/70 mb-3" />
-          <h3 className="font-mono text-sm uppercase tracking-widest text-ink-primary font-semibold">
+          <h3 className="font-mono text-sm text-ink-primary font-semibold">
             Loading Bank Connections
           </h3>
           <p className="mt-1 font-sans text-xs text-ink-secondary max-w-sm mx-auto">
@@ -303,7 +298,7 @@ export function BankConnectionsView({
       ) : (
         <Panel className="p-12 text-center">
           <Server className="mx-auto h-8 w-8 text-ink-secondary/40 mb-3" />
-          <h3 className="font-mono text-sm uppercase tracking-widest text-ink-primary font-semibold">
+          <h3 className="font-mono text-sm text-ink-primary font-semibold">
             No Bank Connections Registered
           </h3>
           <p className="mt-1 font-sans text-xs text-ink-secondary max-w-sm mx-auto">
@@ -322,7 +317,7 @@ export function BankConnectionsView({
       <Dialog open={showWizard} onOpenChange={setShowWizard}>
         <DialogContent className="max-w-2xl border-white/[0.06] bg-slate-950 text-white">
           <DialogHeader>
-            <DialogTitle className="font-mono text-sm uppercase tracking-widest text-ink-primary">
+            <DialogTitle className="font-mono text-sm text-ink-primary">
               Register Bank Connection / MCP Server
             </DialogTitle>
           </DialogHeader>
@@ -338,7 +333,7 @@ export function BankConnectionsView({
       <Dialog open={!!editingConn} onOpenChange={(open) => !open && setEditingConn(null)}>
         <DialogContent className="max-w-2xl border-white/[0.06] bg-slate-950 text-white">
           <DialogHeader>
-            <DialogTitle className="font-mono text-sm uppercase tracking-widest text-ink-primary">
+            <DialogTitle className="font-mono text-sm text-ink-primary">
               Edit Connection — {editingConn?.name}
             </DialogTitle>
           </DialogHeader>
@@ -390,11 +385,11 @@ function EditConnectionForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3 pt-2">
-      <div className="rounded border border-white/[0.06] bg-white/[0.02] p-3 font-mono text-[11px] text-ink-secondary">
+      <div className="rounded border border-white/[0.06] bg-white/[0.02] p-3 text-xs text-ink-secondary">
         <div>Type: <span className="text-ink-primary">{conn.sourceType === 'native_mcp' ? 'Native MCP' : 'OpenAPI Virtualized'}</span></div>
         {conn.mcpUrl && <div>URL: <span className="text-ink-primary">{conn.mcpUrl}</span></div>}
         {conn.baseUrl && !conn.mcpUrl && <div>Base URL: <span className="text-ink-primary">{conn.baseUrl}</span></div>}
-        <div className="mt-1 text-[10px] text-ink-secondary/70">
+        <div className="mt-1 text-[11px] text-ink-secondary/70">
           Credentials are encrypted at rest and injected by the gateway at call time — agents never see them.
         </div>
       </div>
@@ -408,7 +403,7 @@ function EditConnectionForm({
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Authentication</Label>
+          <Label className="text-xs text-ink-secondary">Authentication</Label>
           <Select value={authType} onValueChange={setAuthType}>
             <SelectTrigger className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs">
               <SelectValue />
@@ -424,7 +419,7 @@ function EditConnectionForm({
         </div>
         {authType !== 'none' && (
           <div>
-            <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+            <Label className="text-xs text-ink-secondary">
               {authType === 'header' ? 'Header (Name: value)' : 'Secret / Token'}
             </Label>
             <Input
@@ -490,190 +485,10 @@ function methodColor(method: string): string {
 }
 
 /** Single tool row with proper redaction toggle UX. */
-// Param-level redaction editor: per-tool key lists scrubbed from the audit
-// log and live event stream (never from the bank call). Suggestions come from
-// the tool's own input schema so operators pick real param names.
-function RedactKeysEditor({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }) {
-  const [reqKeys, setReqKeys] = useState<string[]>(tool.redact_request_keys || []);
-  const [respKeys, setRespKeys] = useState<string[]>(tool.redact_response_keys || []);
-  const [newReq, setNewReq] = useState('');
-  const [newResp, setNewResp] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const schemaProps = Object.keys(
-    ((tool.input_schema?.properties as Record<string, unknown>) || {})
-  );
-
-  const save = async (req: string[], resp: string[]) => {
-    setSaving(true);
-    try {
-      await api.updateTool(Number(tool.id), {
-        redact_request_keys: req,
-        redact_response_keys: resp,
-      });
-      setReqKeys(req);
-      setRespKeys(resp);
-      if (onRefresh) onRefresh();
-    } catch {
-      // row-level error display handles failures; keep local state on error
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const addKey = (which: 'req' | 'resp', raw: string, clear: () => void) => {
-    const key = raw.trim();
-    const list = which === 'req' ? reqKeys : respKeys;
-    if (!key || list.includes(key)) return;
-    const next = [...list, key];
-    if (which === 'req') setReqKeys(next);
-    else setRespKeys(next);
-    save(which === 'req' ? next : reqKeys, which === 'resp' ? next : respKeys);
-    clear();
-  };
-
-  const removeKey = (which: 'req' | 'resp', key: string) => {
-    const list = which === 'req' ? reqKeys : respKeys;
-    const next = list.filter((k) => k !== key);
-    if (which === 'req') setReqKeys(next);
-    else setRespKeys(next);
-    save(which === 'req' ? next : reqKeys, which === 'resp' ? next : respKeys);
-  };
-
-  const total = reqKeys.length + respKeys.length;
-  const KeyChips = ({ which, list }: { which: 'req' | 'resp'; list: string[] }) => (
-    <div className="flex flex-wrap gap-1">
-      {list.length === 0 && <span className="font-mono text-[10px] text-ink-secondary/50">none</span>}
-      {list.map((k) => (
-        <span
-          key={k}
-          className="inline-flex items-center gap-1 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-400"
-        >
-          {k}
-          <button
-            onClick={() => removeKey(which, k)}
-            disabled={saving}
-            className="text-amber-400/60 hover:text-amber-300"
-            aria-label={`Remove ${k}`}
-          >
-            ×
-          </button>
-        </span>
-      ))}
-    </div>
-  );
-
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          className={cn(
-            'shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer',
-            total > 0
-              ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
-              : 'border-white/[0.08] bg-white/[0.02] text-ink-secondary/60 hover:text-ink-secondary'
-          )}
-          title="Redact specific params from audit log & live stream"
-        >
-          {total > 0 ? `${total} key${total > 1 ? 's' : ''}` : 'params'}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent side="left" align="center" className="w-80 border-white/[0.08] bg-slate-950 text-white">
-        <div className="space-y-3">
-          <div>
-            <div className="font-mono text-[10px] font-semibold uppercase tracking-widest text-ink-secondary">
-              Request params redacted
-            </div>
-            <div className="mt-1.5">
-              <KeyChips which="req" list={reqKeys} />
-            </div>
-            <div className="mt-1.5 flex gap-1">
-              <Input
-                value={newReq}
-                onChange={(e) => setNewReq(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addKey('req', newReq, () => setNewReq(''))}
-                placeholder="key…"
-                list={`schema-props-req-${tool.id}`}
-                className="h-7 border-white/[0.08] bg-white/[0.02] font-mono text-[11px]"
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 border-white/[0.08] px-2 font-mono text-[10px]"
-                onClick={() => addKey('req', newReq, () => setNewReq(''))}
-                disabled={saving}
-              >
-                Add
-              </Button>
-            </div>
-          </div>
-
-          <div>
-            <div className="font-mono text-[10px] font-semibold uppercase tracking-widest text-ink-secondary">
-              Response keys redacted
-            </div>
-            <div className="mt-1.5">
-              <KeyChips which="resp" list={respKeys} />
-            </div>
-            <div className="mt-1.5 flex gap-1">
-              <Input
-                value={newResp}
-                onChange={(e) => setNewResp(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addKey('resp', newResp, () => setNewResp(''))}
-                placeholder="key…"
-                className="h-7 border-white/[0.08] bg-white/[0.02] font-mono text-[11px]"
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 border-white/[0.08] px-2 font-mono text-[10px]"
-                onClick={() => addKey('resp', newResp, () => setNewResp(''))}
-                disabled={saving}
-              >
-                Add
-              </Button>
-            </div>
-          </div>
-
-          {schemaProps.length > 0 && (
-            <div className="border-t border-white/[0.06] pt-2">
-              <div className="font-mono text-[9px] uppercase tracking-widest text-ink-secondary/60">
-                From schema — click to add to request params
-              </div>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {schemaProps
-                  .filter((p) => !reqKeys.includes(p))
-                  .map((p) => (
-                    <button
-                      key={p}
-                      onClick={() => addKey('req', p, () => setNewReq(''))}
-                      disabled={saving}
-                      className="rounded border border-white/[0.08] bg-white/[0.02] px-1.5 py-0.5 font-mono text-[10px] text-cyan-400 hover:bg-cyan-500/10"
-                    >
-                      + {p}
-                    </button>
-                  ))}
-              </div>
-            </div>
-          )}
-
-          <p className="border-t border-white/[0.06] pt-2 font-sans text-[10px] leading-snug text-ink-secondary">
-            Applies to the audit log and live event stream only — the bank always
-            receives the real values.
-          </p>
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 function ToolRow({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }) {
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState('');
 
-  // Optimistic local state for the sensitive_response toggle so the switch
-  // flips instantly without waiting for the round-trip.
-  const [localSensitive, setLocalSensitive] = useState(!!tool.sensitive_response);
 
   const toggleExposed = async () => {
     setError('');
@@ -688,31 +503,20 @@ function ToolRow({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }
     }
   };
 
-  const toggleSensitive = async (checked: boolean) => {
-    setError('');
-    setLocalSensitive(checked); // optimistic
-    try {
-      await api.updateTool(Number(tool.id), { sensitive_response: checked });
-      if (onRefresh) onRefresh();
-    } catch (err: any) {
-      setLocalSensitive(!checked); // revert on failure
-      setError(err?.message || 'Failed to update tool');
-    }
-  };
 
   return (
     <div className="space-y-1">
       <div
         className={cn(
           'flex items-center gap-2 border bg-white/[0.02] p-1.5 rounded transition-colors',
-          localSensitive ? 'border-amber-500/20' : 'border-white/5'
+          'border-white/5'
         )}
       >
-        <span className={cn('rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold shrink-0', methodColor(tool.method || 'GET'))}>
+        <span className={cn('rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold shrink-0', methodColor(tool.method || 'GET'))}>
           {tool.method || 'MCP'}
         </span>
         <span className="font-mono text-xs text-ink-primary font-medium shrink-0">{tool.name}</span>
-        <span className="truncate font-mono text-[10px] text-ink-secondary flex-1">{tool.path || tool.description}</span>
+        <span className="truncate text-xs text-ink-secondary flex-1">{tool.path || tool.description}</span>
 
         {/* Expose control — labeled switch: state + affordance are the same widget */}
         <Tooltip>
@@ -726,7 +530,7 @@ function ToolRow({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }
               />
               <span
                 className={cn(
-                  'w-12 font-mono text-[9px] font-semibold uppercase tracking-wider',
+                  'w-12 font-mono text-[11px] font-semibold uppercase tracking-wider',
                   tool.exposed ? 'text-emerald-400' : 'text-ink-secondary/60'
                 )}
               >
@@ -744,48 +548,10 @@ function ToolRow({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }
           </TooltipContent>
         </Tooltip>
 
-        {/* Response redaction — labeled switch (whole-body suppression, distinct from expose) */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <EyeOff
-                className={cn(
-                  'h-3 w-3 transition-colors',
-                  localSensitive ? 'text-amber-400' : 'text-ink-secondary/40'
-                )}
-              />
-              <Switch
-                checked={localSensitive}
-                onCheckedChange={toggleSensitive}
-                className="data-[state=checked]:bg-amber-500 data-[state=unchecked]:bg-white/10"
-              />
-              <span
-                className={cn(
-                  'font-mono text-[9px] font-semibold uppercase tracking-wider',
-                  localSensitive ? 'text-amber-400' : 'text-ink-secondary/60'
-                )}
-              >
-                Redact
-              </span>
-            </div>
-          </TooltipTrigger>
-          <TooltipContent
-            side="top"
-            className="max-w-[260px] border-white/[0.06] bg-slate-900 text-white font-sans text-[11px] leading-snug"
-          >
-            <span className="font-semibold text-amber-400">Response redaction</span>
-            <br />
-            {localSensitive
-              ? 'ON — This tool\'s response body is fully suppressed in audit logs and the live event stream.'
-              : 'OFF — Response body is logged with key-level redaction only. Enable to suppress the entire body (for PII that field-level redaction can\'t catch).'}
-          </TooltipContent>
-        </Tooltip>
 
-        {/* Param-level redaction editor */}
-        <RedactKeysEditor tool={tool} onRefresh={onRefresh} />
       </div>
       {error && (
-        <div className="flex items-center gap-1.5 px-1.5 font-mono text-[10px] text-signal-stopped">
+        <div className="flex items-center gap-1.5 px-1.5 font-mono text-[11px] text-signal-stopped">
           <AlertCircle className="h-3 w-3 shrink-0" />
           {error}
         </div>
@@ -900,7 +666,7 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
     <div className="space-y-4 pt-2">
       {/* 2-Option Source Selection */}
       <div>
-        <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary mb-2 block">
+        <Label className="text-xs text-ink-secondary mb-2 block">
           Registration Type
         </Label>
         <div className="grid grid-cols-2 gap-3">
@@ -948,7 +714,7 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
         <form onSubmit={handleNativeMcpSubmit} className="space-y-3 pt-2">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Server Name</Label>
+              <Label className="text-xs text-ink-secondary">Server Name</Label>
               <Input
                 value={mcpName}
                 onChange={(e) => setMcpName(e.target.value)}
@@ -956,14 +722,14 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
                 className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs"
                 required
               />
-              <p className="mt-1 font-mono text-[10px] text-ink-secondary">
+              <p className="mt-1 text-xs text-ink-secondary">
                 ID: <span className="text-cyan-400">{mcpName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || '—'}</span>
               </p>
             </div>
           </div>
 
           <div>
-            <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Target MCP Server URL</Label>
+            <Label className="text-xs text-ink-secondary">Target MCP Server URL</Label>
             <Input
               value={mcpUrl}
               onChange={(e) => setMcpUrl(e.target.value)}
@@ -975,7 +741,7 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Authentication</Label>
+              <Label className="text-xs text-ink-secondary">Authentication</Label>
               <Select value={mcpAuthType} onValueChange={setMcpAuthType}>
                 <SelectTrigger className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs">
                   <SelectValue />
@@ -989,7 +755,7 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
             </div>
             {mcpAuthType !== 'none' && (
               <div>
-                <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Secret / Token</Label>
+                <Label className="text-xs text-ink-secondary">Secret / Token</Label>
                 <Input
                   type="password"
                   value={mcpToken}
@@ -1038,7 +804,7 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
         <form onSubmit={handleOpenApiSubmit} className="space-y-3 pt-2">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Service Name</Label>
+              <Label className="text-xs text-ink-secondary">Service Name</Label>
               <Input
                 value={apiName}
                 onChange={(e) => setApiName(e.target.value)}
@@ -1046,14 +812,14 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
                 className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs"
                 required
               />
-              <p className="mt-1 font-mono text-[10px] text-ink-secondary">
+              <p className="mt-1 text-xs text-ink-secondary">
                 ID: <span className="text-cyan-400">{apiName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || '—'}</span>
               </p>
             </div>
           </div>
 
           <div>
-            <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Base REST API URL</Label>
+            <Label className="text-xs text-ink-secondary">Base REST API URL</Label>
             <Input
               value={apiBaseUrl}
               onChange={(e) => setApiBaseUrl(e.target.value)}
@@ -1064,7 +830,7 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Authentication</Label>
+              <Label className="text-xs text-ink-secondary">Authentication</Label>
               <Select value={apiAuthType} onValueChange={setApiAuthType}>
                 <SelectTrigger className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs">
                   <SelectValue />
@@ -1080,7 +846,7 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
             </div>
             {apiAuthType !== 'none' && (
               <div>
-                <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                <Label className="text-xs text-ink-secondary">
                   {apiAuthType === 'header' ? 'Header (Name: value)' : 'Secret / Token'}
                 </Label>
                 <Input
@@ -1096,19 +862,19 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">OpenAPI Specification</Label>
+              <Label className="text-xs text-ink-secondary">OpenAPI Specification</Label>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setSpecInputMode('raw')}
-                  className={cn('px-2 py-0.5 font-mono text-[10px] rounded', specInputMode === 'raw' ? 'bg-cyan-500/20 text-cyan-400' : 'text-ink-secondary')}
+                  className={cn('px-2 py-0.5 font-mono text-[11px] rounded', specInputMode === 'raw' ? 'bg-cyan-500/20 text-cyan-400' : 'text-ink-secondary')}
                 >
                   Raw Spec (JSON/YAML)
                 </button>
                 <button
                   type="button"
                   onClick={() => setSpecInputMode('url')}
-                  className={cn('px-2 py-0.5 font-mono text-[10px] rounded', specInputMode === 'url' ? 'bg-cyan-500/20 text-cyan-400' : 'text-ink-secondary')}
+                  className={cn('px-2 py-0.5 font-mono text-[11px] rounded', specInputMode === 'url' ? 'bg-cyan-500/20 text-cyan-400' : 'text-ink-secondary')}
                 >
                   Spec URL
                 </button>

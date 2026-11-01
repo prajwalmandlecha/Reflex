@@ -280,7 +280,7 @@ export function UsersView() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left font-mono text-xs">
-                  <thead className="bg-bg-deep/80 border-b border-border text-ink-secondary uppercase text-[10px]">
+                  <thead className="bg-bg-deep/80 border-b border-border text-ink-secondary uppercase text-[11px]">
                     <tr>
                       <th className="py-3 px-4">User Identity</th>
                       <th className="py-3 px-4">System Role</th>
@@ -299,11 +299,11 @@ export function UsersView() {
                         <td className="py-3 px-4">{getRoleBadge(u.role)}</td>
                         <td className="py-3 px-4">
                           {u.status === 'active' ? (
-                            <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px]">
+                            <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px]">
                               Active
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 text-rose-400 text-[10px]">
+                            <span className="px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 text-rose-400 text-[11px]">
                               Suspended
                             </span>
                           )}
@@ -387,14 +387,14 @@ export function UsersView() {
                 </div>
                 <p className="text-xs text-ink-secondary leading-relaxed">{r.description}</p>
                 <div className="pt-2">
-                  <div className="font-mono text-[10px] uppercase text-ink-secondary mb-2 font-bold">
+                  <div className="font-mono text-[11px] uppercase text-ink-secondary mb-2 font-bold">
                     Granted Permissions ({r.permissions.length}):
                   </div>
                   <div className="flex flex-wrap gap-1 max-h-48 overflow-y-auto pr-1">
                     {r.permissions.map((p: string) => (
                       <span
                         key={p}
-                        className="px-1.5 py-0.5 rounded bg-bg-deep border border-border text-[10px] font-mono text-accent"
+                        className="px-1.5 py-0.5 rounded bg-bg-deep border border-border text-[11px] font-mono text-accent"
                       >
                         {p}
                       </span>
@@ -544,7 +544,7 @@ export function UsersView() {
       <AlertDialog open={!!pendingAction} onOpenChange={(open) => !open && setPendingAction(null)}>
         <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-mono text-sm uppercase tracking-widest text-rose-400">
+            <AlertDialogTitle className="font-mono text-sm text-rose-400">
               {pendingAction?.type === 'delete'
                 ? `Delete user '${pendingAction?.email}'?`
                 : `${pendingAction?.type === 'suspend' ? 'Suspend' : 'Re-activate'} '${pendingAction?.email}'?`}

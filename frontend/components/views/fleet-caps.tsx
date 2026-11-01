@@ -172,7 +172,7 @@ export function FleetCapsView({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <div className="flex flex-col gap-4 p-4">
       <div>
-        <h2 className="font-mono text-sm uppercase tracking-widest text-ink-primary font-semibold">
+        <h2 className="font-mono text-sm text-ink-primary font-semibold">
           Fleet Caps &amp; Rate Limits
         </h2>
         <p className="font-sans text-xs text-ink-secondary">
@@ -240,7 +240,7 @@ export function FleetCapsView({ onRefresh }: { onRefresh?: () => void }) {
         <Panel title="Add Fleet Cap">
           <div className="grid grid-cols-2 gap-2 p-4 md:grid-cols-4">
             <div>
-              <Label className="font-mono text-[10px] text-ink-secondary">Tool</Label>
+              <Label className="text-xs text-ink-secondary">Tool</Label>
               <select
                 value={draftTool}
                 onChange={(e) => setDraftTool(e.target.value)}
@@ -257,7 +257,7 @@ export function FleetCapsView({ onRefresh }: { onRefresh?: () => void }) {
             </div>
 
             <div>
-              <Label className="font-mono text-[10px] text-ink-secondary">Parameter</Label>
+              <Label className="text-xs text-ink-secondary">Parameter</Label>
               <select
                 value={draftParam}
                 onChange={(e) => setDraftParam(e.target.value)}
@@ -278,7 +278,7 @@ export function FleetCapsView({ onRefresh }: { onRefresh?: () => void }) {
             </div>
 
             <div>
-              <Label className="font-mono text-[10px] text-ink-secondary">Window</Label>
+              <Label className="text-xs text-ink-secondary">Window</Label>
               <select
                 value={draftWindow}
                 onChange={(e) => setDraftWindow(e.target.value as FleetCap['window'])}
@@ -291,7 +291,7 @@ export function FleetCapsView({ onRefresh }: { onRefresh?: () => void }) {
             </div>
 
             <div>
-              <Label className="font-mono text-[10px] text-ink-secondary">Cap Limit ($)</Label>
+              <Label className="text-xs text-ink-secondary">Cap Limit ($)</Label>
               <Input
                 type="number"
                 value={draftLimit}
@@ -363,7 +363,7 @@ export function FleetCapsView({ onRefresh }: { onRefresh?: () => void }) {
         <Panel title="Add Fleet Rate Limit">
           <div className="grid grid-cols-2 gap-2 p-4 md:grid-cols-3">
             <div>
-              <Label className="font-mono text-[10px] text-ink-secondary">Tool</Label>
+              <Label className="text-xs text-ink-secondary">Tool</Label>
               <select
                 value={rlTool}
                 onChange={(e) => setRlTool(e.target.value)}
@@ -380,7 +380,7 @@ export function FleetCapsView({ onRefresh }: { onRefresh?: () => void }) {
             </div>
 
             <div>
-              <Label className="font-mono text-[10px] text-ink-secondary">Max Calls</Label>
+              <Label className="text-xs text-ink-secondary">Max Calls</Label>
               <Input
                 type="number"
                 value={rlMaxCalls}
@@ -391,7 +391,7 @@ export function FleetCapsView({ onRefresh }: { onRefresh?: () => void }) {
             </div>
 
             <div>
-              <Label className="font-mono text-[10px] text-ink-secondary">Window (seconds)</Label>
+              <Label className="text-xs text-ink-secondary">Window (seconds)</Label>
               <Input
                 type="number"
                 value={rlWindowSec}

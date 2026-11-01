@@ -160,7 +160,7 @@ export function ImportDialog({
           </Tabs>
 
           <div>
-            <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary block mb-1">
+            <Label className="text-xs text-ink-secondary block mb-1">
               Change Summary / Reason (Audited)
             </Label>
             <Input

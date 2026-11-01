@@ -70,10 +70,8 @@ export function FleetMonitor({
               <Activity className="h-4 w-4 text-accent" />
             </div>
             <div>
-              <h3 className="font-mono text-[11px] uppercase tracking-widest text-ink-secondary">
-                Fleet Throughput
-              </h3>
-              <p className="font-mono text-[10px] text-ink-secondary/60">
+              <h3 className="text-[13px] font-medium text-ink-primary">Fleet throughput</h3>
+              <p className="text-xs text-ink-secondary">
                 Actions per 10s — last 5 minutes
               </p>
             </div>
@@ -81,11 +79,11 @@ export function FleetMonitor({
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5">
               <span className="inline-block h-2 w-2 rounded-full bg-signal-healthy" />
-              <span className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">Allow</span>
+              <span className="text-xs text-ink-secondary">Allow</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="inline-block h-2 w-2 rounded-full bg-signal-stopped" />
-              <span className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">Deny</span>
+              <span className="text-xs text-ink-secondary">Deny</span>
             </div>
           </div>
         </div>
@@ -123,10 +121,10 @@ export function FleetMonitor({
           {/* Idle state: a flat zero line reads as broken — label it instead */}
           {!hasTraffic && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-bg-deep/40">
-              <p className="font-mono text-[11px] uppercase tracking-widest text-ink-secondary">
+              <p className="text-xs text-ink-secondary">
                 No traffic in the last 5 minutes
               </p>
-              <p className="font-mono text-[10px] text-ink-secondary/60">
+              <p className="text-xs text-ink-secondary/70">
                 Allow / deny volume appears here as agents call the gateway
               </p>
             </div>
@@ -143,23 +141,23 @@ export function FleetMonitor({
             <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
               <div className="flex items-center gap-1.5">
                 <Zap className="h-3 w-3 text-signal-healthy" />
-                <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Active</span>
+                <span className="text-xs text-ink-secondary">Active</span>
               </div>
               <span className="font-mono text-xl text-signal-healthy tabular">{activeCount}</span>
             </div>
             <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
               <div className="flex items-center gap-1.5">
                 <AlertTriangle className="h-3 w-3 text-signal-caution" />
-                <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Revoked</span>
+                <span className="text-xs text-ink-secondary">Revoked</span>
               </div>
               <span className="font-mono text-xl text-signal-caution tabular">{revokedCount}</span>
             </div>
             <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Killed</span>
+              <span className="text-xs text-ink-secondary">Killed</span>
               <span className="font-mono text-xl text-signal-stopped tabular">{killedCount}</span>
             </div>
             <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Degraded</span>
+              <span className="text-xs text-ink-secondary">Degraded</span>
               <span className={cn('font-mono text-xl tabular', degradedCount > 0 ? 'text-signal-caution' : 'text-ink-secondary')}>
                 {degradedCount}
               </span>
@@ -169,7 +167,7 @@ export function FleetMonitor({
         {/* Agent grid */}
         <div className="glass glass-edge relative flex flex-col rounded-2xl">
           <div className="px-4 py-2.5">
-            <h3 className="font-mono text-[11px] uppercase tracking-widest text-ink-secondary">
+            <h3 className="text-xs text-ink-secondary">
               Agent Grid
             </h3>
           </div>
@@ -189,7 +187,7 @@ export function FleetMonitor({
                     {inst.degraded && (
                       <span
                         title={`Unreachable tools: ${(inst.unreachableTools || []).join(', ') || 'unknown'}`}
-                        className="inline-flex items-center rounded-full border border-signal-caution/20 bg-signal-caution/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-signal-caution"
+                        className="inline-flex items-center rounded-full border border-signal-caution/20 bg-signal-caution/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide text-signal-caution"
                       >
                         degraded
                       </span>
@@ -197,7 +195,7 @@ export function FleetMonitor({
                     <span className="flex-1 truncate font-mono text-[11px] text-ink-primary group-hover:text-accent">
                       {inst.id}
                     </span>
-                    <span className="font-mono text-[10px] text-ink-secondary">
+                    <span className="text-xs text-ink-secondary">
                       {inst.classId}
                     </span>
                   </button>

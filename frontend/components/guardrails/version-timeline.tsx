@@ -160,7 +160,7 @@ export function VersionTimeline({
                         )}
                       />
 
-                      <div className="rounded-lg border border-white/10 bg-slate-900/60 p-4 transition-all hover:border-white/20 space-y-2">
+                      <div className="rounded-lg border border-white/10 bg-slate-900/60 p-4 transition-colors hover:border-white/20 space-y-2">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <span className="font-mono text-sm font-bold text-accent">
@@ -169,13 +169,13 @@ export function VersionTimeline({
                             {isLatest && (
                               <Badge
                                 variant="outline"
-                                className="border-emerald-500/30 bg-emerald-950/40 font-mono text-[10px] text-emerald-400"
+                                className="border-emerald-500/30 bg-emerald-950/40 font-mono text-[11px] text-emerald-400"
                               >
                                 Live Active
                               </Badge>
                             )}
                           </div>
-                          <span className="flex items-center gap-1 font-mono text-[10px] text-ink-secondary">
+                          <span className="flex items-center gap-1 text-xs text-ink-secondary">
                             <Clock className="h-3 w-3" />
                             {dateStr}
                           </span>
@@ -185,7 +185,7 @@ export function VersionTimeline({
                           {v.change_summary || "Guardrail configuration updated"}
                         </p>
 
-                        <div className="flex items-center gap-1.5 font-mono text-[11px] text-ink-secondary">
+                        <div className="flex items-center gap-1.5 text-xs text-ink-secondary">
                           <User className="h-3 w-3" />
                           <span>{v.changed_by || "operator"}</span>
                         </div>
@@ -282,7 +282,7 @@ export function VersionTimeline({
                         <Badge
                           variant="outline"
                           className={cn(
-                            "text-[10px] uppercase font-bold",
+                            "text-[11px] uppercase font-bold",
                             ch.type === "added"
                               ? "border-emerald-500/30 text-emerald-400 bg-emerald-950/40"
                               : ch.type === "removed"
@@ -309,7 +309,7 @@ export function VersionTimeline({
       <AlertDialog open={!!pendingRestore} onOpenChange={(open) => !open && setPendingRestore(null)}>
         <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-mono text-sm uppercase tracking-widest text-accent">
+            <AlertDialogTitle className="font-mono text-sm text-accent">
               Restore guardrail v{pendingRestore?.version}?
             </AlertDialogTitle>
             <AlertDialogDescription className="font-sans text-xs text-ink-secondary">

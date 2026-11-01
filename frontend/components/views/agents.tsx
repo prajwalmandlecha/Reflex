@@ -93,6 +93,13 @@ export function AgentsView({
 
   return (
     <div className="flex flex-col gap-4 p-4">
+      {/* Page header */}
+      <div>
+        <h1 className="text-lg font-semibold text-ink-primary">Agents</h1>
+        <p className="text-xs text-ink-secondary mt-0.5">
+          Registered agent instances and their live status
+        </p>
+      </div>
       {/* Filters & Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 flex-1">
@@ -163,7 +170,7 @@ export function AgentsView({
                 <div className="flex items-start justify-between border-b border-white/5 p-4">
                   <div>
                     <div className="font-mono text-sm text-ink-primary font-semibold">{inst.id}</div>
-                    <div className="mt-0.5 font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                    <div className="mt-0.5 text-xs text-ink-secondary">
                       {cls?.name ?? inst.className ?? inst.classId}
                     </div>
                   </div>
@@ -172,7 +179,7 @@ export function AgentsView({
                     {inst.degraded && (
                       <span
                         title={`Unreachable tools: ${(inst.unreachableTools || []).join(', ') || 'unknown'}`}
-                        className="inline-flex items-center rounded-full border border-signal-caution/20 bg-signal-caution/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-signal-caution"
+                        className="inline-flex items-center rounded-full border border-signal-caution/20 bg-signal-caution/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide text-signal-caution"
                       >
                         degraded
                       </span>
@@ -181,7 +188,7 @@ export function AgentsView({
                 </div>
 
                 <div className="p-4 space-y-2">
-                  <div className="flex items-center justify-between font-mono text-[10px] text-ink-secondary border-b border-white/5 pb-2">
+                  <div className="flex items-center justify-between text-xs text-ink-secondary border-b border-white/5 pb-2">
                     <span>Tool Governance:</span>
                     <span className="text-cyan-400 font-semibold uppercase tracking-wider">
                       {inst.tool_overrides !== null && inst.tool_overrides !== undefined
@@ -190,7 +197,7 @@ export function AgentsView({
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between font-mono text-[10px] text-ink-secondary">
+                  <div className="flex items-center justify-between text-xs text-ink-secondary">
                     <span>Last action: {inst.lastAction || 'Idle'}</span>
                     <span>{formatTimestamp(inst.lastSeen)}</span>
                   </div>
@@ -203,7 +210,7 @@ export function AgentsView({
       ) : (
         <Panel className="p-12 text-center">
           <Shield className="mx-auto h-8 w-8 text-ink-secondary/40 mb-3" />
-          <h3 className="font-mono text-sm uppercase tracking-widest text-ink-primary font-semibold">
+          <h3 className="font-mono text-sm text-ink-primary font-semibold">
             {instances.length === 0 ? 'No Agent Instances Registered' : 'No Matching Agent Instances'}
           </h3>
           <p className="mt-1 font-sans text-xs text-ink-secondary max-w-sm mx-auto">
@@ -271,7 +278,7 @@ export function AgentsView({
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
         <DialogContent className="max-w-lg border-white/[0.06] bg-slate-950 text-white">
           <DialogHeader>
-            <DialogTitle className="font-mono text-sm uppercase tracking-widest text-ink-primary">
+            <DialogTitle className="font-mono text-sm text-ink-primary">
               Register Agent Instance
             </DialogTitle>
           </DialogHeader>
@@ -357,13 +364,13 @@ function CreateInstanceForm({ classes, onComplete }: { classes: AgentClass[]; on
         </div>
 
         <div>
-          <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary mb-1 block">
+          <Label className="text-xs text-ink-secondary mb-1 block">
             Agent JWT Bearer Token (Pass in Authorization Header)
           </Label>
           <textarea
             readOnly
             value={mintedToken}
-            className="h-28 w-full border border-white/[0.06] bg-white/5 p-2 font-mono text-[10px] leading-relaxed rounded text-cyan-300 select-text focus:outline-none"
+            className="h-28 w-full border border-white/[0.06] bg-white/5 p-2 font-mono text-[11px] leading-relaxed rounded text-cyan-300 select-text focus:outline-none"
           />
         </div>
 
@@ -398,7 +405,7 @@ function CreateInstanceForm({ classes, onComplete }: { classes: AgentClass[]; on
       )}
 
       <div>
-        <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">Assigned Agent Class</Label>
+        <Label className="text-xs text-ink-secondary">Assigned Agent Class</Label>
         <Select value={classId} onValueChange={setClassId}>
           <SelectTrigger className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs">
             <SelectValue />
@@ -415,7 +422,7 @@ function CreateInstanceForm({ classes, onComplete }: { classes: AgentClass[]; on
 
       <div>
         <div className="flex items-center justify-between mb-1.5">
-          <Label className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary flex items-center gap-1.5">
+          <Label className="text-xs text-ink-secondary flex items-center gap-1.5">
             <Wrench className="h-3 w-3 text-cyan-400" />
             Tool Governance (Scoped Down)
           </Label>
@@ -425,7 +432,7 @@ function CreateInstanceForm({ classes, onComplete }: { classes: AgentClass[]; on
               if (!useScopeDown) setSelectedTools(classTools);
               setUseScopeDown(!useScopeDown);
             }}
-            className="font-mono text-[10px] text-cyan-400 hover:underline"
+            className="font-mono text-[11px] text-cyan-400 hover:underline"
           >
             {useScopeDown ? 'Reset to Inherit All' : 'Scope Down Tools'}
           </button>
@@ -433,7 +440,7 @@ function CreateInstanceForm({ classes, onComplete }: { classes: AgentClass[]; on
 
         {useScopeDown ? (
           <div className="border border-white/[0.06] bg-white/5 p-3 rounded space-y-2">
-            <p className="font-mono text-[10px] text-ink-secondary">
+            <p className="text-xs text-ink-secondary">
               Select allowed tools from class permissions ({classTools.length} available):
             </p>
             {classTools.length === 0 ? (
@@ -441,7 +448,7 @@ function CreateInstanceForm({ classes, onComplete }: { classes: AgentClass[]; on
             ) : (
               <>
                 {selectedTools.length === 0 && (
-                  <p className="border border-rose-500/20 bg-rose-500/10 p-1.5 rounded font-mono text-[10px] text-rose-400">
+                  <p className="border border-rose-500/20 bg-rose-500/10 p-1.5 rounded font-mono text-[11px] text-rose-400">
                     ⚠️ 0 tools selected: this instance will be blocked from calling any tool.
                   </p>
                 )}
@@ -470,9 +477,9 @@ function CreateInstanceForm({ classes, onComplete }: { classes: AgentClass[]; on
             )}
           </div>
         ) : (
-          <div className="border border-white/[0.06] bg-white/[0.02] p-2.5 rounded font-mono text-[11px] text-ink-secondary flex items-center justify-between">
+          <div className="border border-white/[0.06] bg-white/[0.02] p-2.5 rounded text-xs text-ink-secondary flex items-center justify-between">
             <span>Inheriting all {classTools.length} tool(s) from class</span>
-            <span className="text-emerald-400 text-[10px] uppercase tracking-wider font-semibold">Full Inheritance</span>
+            <span className="text-emerald-400 text-[11px] font-semibold">Full Inheritance</span>
           </div>
         )}
       </div>
@@ -605,7 +612,7 @@ function AgentDetail({
         </div>
         <div className="flex items-center gap-2">
           {agent.degraded && (
-            <span className="inline-flex items-center rounded-full border border-signal-caution/20 bg-signal-caution/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-signal-caution">
+            <span className="inline-flex items-center rounded-full border border-signal-caution/20 bg-signal-caution/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide text-signal-caution">
               degraded
             </span>
           )}
@@ -644,11 +651,11 @@ function AgentDetail({
 
       {/* Instance Governance Overrides & Tool Control Card */}
       <div className="border border-white/[0.06] bg-slate-900/90 p-3.5 rounded space-y-3 font-mono text-xs">
-        <div className="flex items-center justify-between border-b border-white/5 pb-2 text-ink-secondary uppercase tracking-widest text-[10px]">
+        <div className="flex items-center justify-between border-b border-white/5 pb-2 text-ink-secondary text-[11px]">
           <span className="flex items-center gap-1.5 text-cyan-400 font-semibold">
             <Wrench className="h-3.5 w-3.5" /> Tool Governance (Scoped Down)
           </span>
-          <span className="text-[10px] text-ink-secondary">{agent.id}</span>
+          <span className="text-[11px] text-ink-secondary">{agent.id}</span>
         </div>
 
 
@@ -658,7 +665,7 @@ function AgentDetail({
             <span className="text-ink-secondary text-[11px]">Active Instance Tools:</span>
             <span
               className={cn(
-                'px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border',
+                'px-2 py-0.5 rounded text-[11px] font-semibold border',
                 isCustomized
                   ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
                   : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
@@ -673,13 +680,13 @@ function AgentDetail({
           {editingTools ? (
             <div className="border border-cyan-500/30 bg-slate-950 p-2.5 rounded space-y-2.5 mt-2">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] text-ink-secondary">Select allowed tools from Class permissions:</span>
+                <span className="text-[11px] text-ink-secondary">Select allowed tools from Class permissions:</span>
                 <Button
                   size="sm"
                   type="button"
                   onClick={() => handleSaveToolOverrides(null)}
                   disabled={savingTools}
-                  className="h-5 px-2 text-[9px] font-mono border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
+                  className="h-5 px-2 text-[11px] font-mono border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
                 >
                   Reset to Inherit All
                 </Button>
@@ -716,7 +723,7 @@ function AgentDetail({
                   size="sm"
                   type="button"
                   onClick={() => setEditingTools(false)}
-                  className="h-6 px-2 text-[10px] font-mono border border-white/[0.06] bg-transparent text-ink-secondary"
+                  className="h-6 px-2 text-[11px] font-mono border border-white/[0.06] bg-transparent text-ink-secondary"
                 >
                   Cancel
                 </Button>
@@ -725,7 +732,7 @@ function AgentDetail({
                   type="button"
                   disabled={savingTools}
                   onClick={() => handleSaveToolOverrides(activeTools)}
-                  className="h-7 px-3 text-[10px] font-mono bg-cyan-500 text-slate-950 hover:bg-cyan-400 font-semibold"
+                  className="h-7 px-3 text-[11px] font-mono bg-cyan-500 text-slate-950 hover:bg-cyan-400 font-semibold"
                 >
                   {savingTools ? <RefreshCw className="h-3 w-3 animate-spin mr-1" /> : null}
                   Apply Scoped Down Tools
@@ -736,7 +743,7 @@ function AgentDetail({
             <div className="space-y-2 mt-1">
               <div className="flex flex-wrap gap-1">
                 {classTools.length === 0 ? (
-                  <span className="font-mono text-[11px] text-ink-secondary">No tools on parent class</span>
+                  <span className="text-xs text-ink-secondary">No tools on parent class</span>
                 ) : (
                   classTools.map((tool) => {
                     const isEnabled = !isCustomized || (agent.tool_overrides || []).includes(tool);
@@ -744,7 +751,7 @@ function AgentDetail({
                       <span
                         key={tool}
                         className={cn(
-                          'inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] border',
+                          'inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[11px] border',
                           isEnabled
                             ? 'bg-white/5 text-cyan-300 border-white/[0.06]'
                             : 'bg-white/[0.02] text-ink-secondary/50 border-white/5 line-through'
@@ -782,16 +789,16 @@ function AgentDetail({
       <div className="border-b border-white/5 pb-4">
         <div className="mb-2 flex items-center gap-2">
           <Clock className="h-3.5 w-3.5 text-ink-secondary" />
-          <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+          <span className="text-xs text-ink-secondary">
             Recent Actions
           </span>
         </div>
         {agentActivity.length === 0 ? (
-          <p className="font-mono text-[11px] text-ink-secondary">
+          <p className="text-xs text-ink-secondary">
             No recent activity for this instance.
           </p>
         ) : (
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
             {agentActivity.map((evt) => (
               <div key={evt.id} className="flex items-center gap-2">
                 <span
@@ -800,7 +807,7 @@ function AgentDetail({
                     evt.decision === 'allow' ? 'bg-emerald-400' : 'bg-rose-500'
                   )}
                 />
-                <span className="font-mono text-[10px] text-ink-secondary">
+                <span className="text-xs text-ink-secondary">
                   {formatTimestamp(evt.timestamp)}
                 </span>
                 <span className="flex-1 truncate font-mono text-xs text-ink-primary font-medium">
@@ -808,7 +815,7 @@ function AgentDetail({
                 </span>
                 <span
                   className={cn(
-                    'font-mono text-[10px] uppercase font-semibold',
+                    'font-mono text-[11px] uppercase font-semibold',
                     evt.decision === 'allow' ? 'text-emerald-400' : 'text-rose-400'
                   )}
                 >
@@ -820,8 +827,10 @@ function AgentDetail({
         )}
       </div>
 
-      {/* Instance Lifecycle controls */}
-      <div className="space-y-2 pt-2">
+      {/* Instance Lifecycle controls — pinned to the bottom of the dialog
+          body so revoke/delete stay reachable no matter how much activity
+          precedes them. Backdrop blur is legitimate here: true overlay. */}
+      <div className="sticky bottom-0 -mx-6 mt-2 space-y-2 border-t border-white/[0.08] bg-surface-solid/95 px-6 py-3 backdrop-blur-sm">
         {agent.status !== 'killed' && agent.status !== 'revoked' ? (
           canRevoke && (
             <Button
@@ -837,7 +846,7 @@ function AgentDetail({
           canRevive && (
             <Button
               onClick={onRevive}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-bold uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 py-2.5 shadow-[0_0_15px_-3px_rgba(52,211,153,0.4)]"
+              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-bold cursor-pointer flex items-center justify-center gap-2 py-2.5 shadow-[0_0_15px_-3px_rgba(52,211,153,0.4)]"
             >
               <Play className="h-4 w-4" />
               Start / Reactivate Instance
@@ -858,7 +867,7 @@ function AgentDetail({
             </AlertDialogTrigger>
             <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
               <AlertDialogHeader>
-                <AlertDialogTitle className="font-mono text-sm uppercase tracking-widest text-rose-400">
+                <AlertDialogTitle className="font-mono text-sm text-rose-400">
                   Delete Agent Instance '{agent.id}'?
                 </AlertDialogTitle>
                 <AlertDialogDescription className="font-sans text-xs text-ink-secondary">
@@ -970,7 +979,7 @@ function AgentConnectionSnippet({
   return (
     <div className="border border-white/[0.06] bg-white/[0.02] p-3.5 rounded-lg space-y-3 font-mono text-xs">
       <div className="flex items-center justify-between">
-        <span className="text-[10px] uppercase tracking-widest text-cyan-400 font-semibold flex items-center gap-1.5">
+        <span className="text-[11px] text-cyan-400 font-semibold flex items-center gap-1.5">
           <Terminal className="h-3.5 w-3.5" /> MCP Server Connection
         </span>
         <div className="flex items-center gap-1 bg-white/5 p-0.5 rounded border border-white/[0.06]">
@@ -983,7 +992,7 @@ function AgentConnectionSnippet({
               key={tab.id}
               onClick={() => setActiveTab(tab.id as any)}
               className={cn(
-                'px-2.5 py-1 rounded text-[10px] font-mono uppercase transition-colors cursor-pointer',
+                'px-2.5 py-1 rounded text-[11px] font-mono uppercase transition-colors cursor-pointer',
                 activeTab === tab.id
                   ? 'bg-cyan-500/20 text-cyan-400 font-semibold border border-cyan-500/30'
                   : 'text-ink-secondary hover:text-white'
@@ -997,14 +1006,14 @@ function AgentConnectionSnippet({
 
       {activeTab === 'direct' && canMint && onMintToken && (
         <div className="flex items-center justify-between border border-white/[0.06] bg-white/[0.02] px-3 py-2 rounded font-mono">
-          <span className="text-[10px] text-ink-secondary">
+          <span className="text-[11px] text-ink-secondary">
             {token ? 'Token Generated' : 'Generate Static Token for Headless / CI'}
           </span>
           <Button
             size="sm"
             onClick={onMintToken}
             disabled={loadingToken}
-            className="h-6 px-2.5 text-[10px] font-mono border border-cyan-500/30 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 cursor-pointer"
+            className="h-6 px-2.5 text-[11px] font-mono border border-cyan-500/30 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 cursor-pointer"
           >
             {loadingToken ? <RefreshCw className="h-3 w-3 animate-spin" /> : token ? 'Re-generate Token' : 'Generate Token'}
           </Button>
@@ -1026,7 +1035,7 @@ function AgentConnectionSnippet({
         </button>
       </div>
 
-      <div className="text-[10px] text-ink-secondary space-y-1.5 pt-1 font-mono">
+      <div className="text-[11px] text-ink-secondary space-y-1.5 pt-1 font-mono">
         <div className="break-all">• <strong className="text-white">Gateway Endpoint</strong>: <code className="text-cyan-300">{gatewayUrl}</code></div>
         <div className="break-all">• <strong className="text-white">Agent ID</strong>: <code className="text-cyan-300">{agent.id}</code></div>
         <div className="break-all">• <strong className="text-white">Class</strong>: <code className="text-cyan-300">{cls?.name ?? agent.classId}</code></div>
@@ -1035,7 +1044,7 @@ function AgentConnectionSnippet({
           {allowedTools.length > 0 ? (
             <div className="flex flex-wrap gap-1">
               {allowedTools.map((tool) => (
-                <code key={tool} className="rounded bg-white/5 border border-white/[0.06] px-1.5 py-0.5 text-[10px] text-cyan-300">
+                <code key={tool} className="rounded bg-white/5 border border-white/[0.06] px-1.5 py-0.5 text-[11px] text-cyan-300">
                   {tool}
                 </code>
               ))}
@@ -1108,7 +1117,7 @@ function AgentConnectionGuideModal({ open, onOpenChange }: { open: boolean; onOp
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl border-white/[0.06] bg-slate-950 text-white">
         <DialogHeader>
-          <DialogTitle className="font-mono text-sm uppercase tracking-widest text-ink-primary flex items-center gap-2">
+          <DialogTitle className="font-mono text-sm text-ink-primary flex items-center gap-2">
             <Terminal className="h-4 w-4 text-cyan-400" />
             Agent Connection & Governance Gateway Guide
           </DialogTitle>
@@ -1116,7 +1125,7 @@ function AgentConnectionGuideModal({ open, onOpenChange }: { open: boolean; onOp
 
         <div className="space-y-4 font-mono text-xs pt-2">
           <div className="border border-cyan-500/20 bg-cyan-500/5 p-3 rounded space-y-1.5 font-sans text-xs text-ink-secondary">
-            <p className="font-semibold font-mono text-cyan-300 uppercase tracking-wider text-[11px]">
+            <p className="font-semibold font-mono text-cyan-300 text-[11px]">
               How Agent Governance Works:
             </p>
             <p>
@@ -1130,21 +1139,21 @@ function AgentConnectionGuideModal({ open, onOpenChange }: { open: boolean; onOp
           </div>
 
           <div className="space-y-2">
-            <span className="text-[10px] uppercase tracking-widest text-cyan-400 font-semibold">
+            <span className="text-[11px] text-cyan-400 font-semibold">
               Complete 3-Step Setup Flow:
             </span>
             <div className="grid grid-cols-3 gap-3 text-center">
               <div className="border border-white/[0.06] bg-white/[0.02] p-3 rounded">
                 <div className="text-cyan-400 font-bold text-xs mb-1 font-mono">1. Bank Connections</div>
-                <div className="text-[10px] text-ink-secondary font-sans">Connect native MCP servers or virtualize OpenAPI REST services.</div>
+                <div className="text-[11px] text-ink-secondary font-sans">Connect native MCP servers or virtualize OpenAPI REST services.</div>
               </div>
               <div className="border border-white/[0.06] bg-white/[0.02] p-3 rounded">
                 <div className="text-cyan-400 font-bold text-xs mb-1 font-mono">2. Classes & Policies</div>
-                <div className="text-[10px] text-ink-secondary font-sans">Set allowed tools, spend caps, and author OPA Rego governance rules.</div>
+                <div className="text-[11px] text-ink-secondary font-sans">Set allowed tools, spend caps, and author OPA Rego governance rules.</div>
               </div>
               <div className="border border-white/[0.06] bg-white/[0.02] p-3 rounded">
                 <div className="text-cyan-400 font-bold text-xs mb-1 font-mono">3. Register & Connect</div>
-                <div className="text-[10px] text-ink-secondary font-sans">Register instance ID and connect via zero-config OAuth 2.1 PKCE or direct token.</div>
+                <div className="text-[11px] text-ink-secondary font-sans">Register instance ID and connect via zero-config OAuth 2.1 PKCE or direct token.</div>
               </div>
             </div>
           </div>

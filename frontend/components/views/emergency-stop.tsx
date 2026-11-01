@@ -66,7 +66,7 @@ export function EmergencyStopView({
               ) : (
                 <Octagon className="h-5 w-5 text-signal-stopped" />
               )}
-              <span className="font-mono text-sm uppercase tracking-widest text-ink-primary">
+              <span className="font-mono text-sm text-ink-primary">
                 {isFleetStopped ? "Start / Resume Entire Fleet" : "Stop Entire Fleet"}
               </span>
             </div>
@@ -84,7 +84,7 @@ export function EmergencyStopView({
           ) : isFleetStopped ? (
             <Button
               onClick={onResumeFleet || onStopFleet}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-bold uppercase tracking-wider px-5 py-2 flex items-center gap-2 cursor-pointer shadow-[0_0_20px_-4px_rgba(52,211,153,0.4)]"
+              className="bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-bold px-5 py-2 flex items-center gap-2 cursor-pointer shadow-[0_0_20px_-4px_rgba(52,211,153,0.4)]"
             >
               <Play className="h-4 w-4" />
               Start / Resume Fleet
@@ -114,7 +114,7 @@ export function EmergencyStopView({
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="font-mono text-sm text-ink-primary">{cls.name}</span>
-                    <div className="mt-0.5 font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+                    <div className="mt-0.5 text-xs text-ink-secondary">
                       {clsActive} active · {clsKilled} killed
                     </div>
                   </div>
@@ -131,7 +131,7 @@ export function EmergencyStopView({
                     </AlertDialogTrigger>
                     <AlertDialogContent className="border-border bg-surface">
                       <AlertDialogHeader>
-                        <AlertDialogTitle className="font-mono text-sm uppercase tracking-widest">
+                        <AlertDialogTitle className="font-mono text-sm">
                           Stop all {cls.name} instances?
                         </AlertDialogTitle>
                         <AlertDialogDescription className="font-sans text-sm text-ink-secondary">
@@ -168,7 +168,7 @@ export function EmergencyStopView({
                 {['Agent ID', 'Class', 'Status', 'Action'].map((h) => (
                   <th
                     key={h}
-                    className="px-4 py-2.5 text-left font-mono text-[10px] uppercase tracking-widest text-ink-secondary"
+                    className="px-4 py-2.5 text-left text-xs text-ink-secondary"
                   >
                     {h}
                   </th>
@@ -193,7 +193,7 @@ export function EmergencyStopView({
                           <AlertDialogTrigger asChild>
                             <Button
                               variant="ghost"
-                              className="h-7 px-2 font-mono text-[10px] uppercase tracking-widest text-signal-stopped hover:bg-signal-stopped/10"
+                              className="h-7 px-2 font-mono text-[11px] text-signal-stopped hover:bg-signal-stopped/10"
                             >
                               <Ban className="mr-1 h-3 w-3" />
                               Stop
@@ -201,7 +201,7 @@ export function EmergencyStopView({
                           </AlertDialogTrigger>
                           <AlertDialogContent className="border-border bg-surface">
                             <AlertDialogHeader>
-                              <AlertDialogTitle className="font-mono text-sm uppercase tracking-widest">
+                              <AlertDialogTitle className="font-mono text-sm">
                                 Stop {inst.id}?
                               </AlertDialogTitle>
                               <AlertDialogDescription className="font-sans text-sm text-ink-secondary">
@@ -226,7 +226,7 @@ export function EmergencyStopView({
                         <Button
                           variant="ghost"
                           onClick={() => onResumeInstance(inst.id)}
-                          className="h-7 px-2 font-mono text-[10px] uppercase tracking-widest text-signal-healthy hover:bg-signal-healthy/10"
+                          className="h-7 px-2 font-mono text-[11px] text-signal-healthy hover:bg-signal-healthy/10"
                         >
                           <Play className="mr-1 h-3 w-3" />
                           Resume
@@ -236,7 +236,7 @@ export function EmergencyStopView({
                         <Button
                           variant="ghost"
                           onClick={() => onResumeInstance(inst.id)}
-                          className="h-7 px-2 font-mono text-[10px] uppercase tracking-widest text-signal-healthy hover:bg-signal-healthy/10"
+                          className="h-7 px-2 font-mono text-[11px] text-signal-healthy hover:bg-signal-healthy/10"
                         >
                           <Play className="mr-1 h-3 w-3" />
                           Reactivate
@@ -285,14 +285,14 @@ export function EmergencyStopView({
                     </span>
                     <span
                       className={cn(
-                        'font-mono text-[10px] uppercase tracking-widest',
+                        'font-mono text-[11px]',
                         evt.action === 'stop' ? 'text-signal-stopped' : 'text-signal-healthy'
                       )}
                     >
                       {evt.scope}
                     </span>
                     {evt.targetName && (
-                      <span className="font-mono text-[10px] text-ink-secondary">
+                      <span className="text-xs text-ink-secondary">
                         {evt.targetName}
                       </span>
                     )}
@@ -300,10 +300,10 @@ export function EmergencyStopView({
                   <p className="mt-0.5 font-sans text-[11px] text-ink-secondary">{evt.reason}</p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <div className="font-mono text-[10px] text-ink-secondary">
+                  <div className="text-xs text-ink-secondary">
                     {evt.operator}
                   </div>
-                  <div className="font-mono text-[10px] text-ink-secondary/60">
+                  <div className="text-xs text-ink-secondary/70">
                     {formatRelative(evt.timestamp)}
                   </div>
                 </div>

@@ -426,19 +426,19 @@ function AppShellContent() {
     switch (role) {
       case 'admin':
         return (
-          <span className="px-1.5 py-0.5 rounded border border-blue-500/30 bg-blue-500/10 text-blue-400 font-mono text-[9px] font-bold uppercase flex items-center gap-1">
+          <span className="px-1.5 py-0.5 rounded border border-blue-500/30 bg-blue-500/10 text-blue-400 font-mono text-[11px] font-bold uppercase flex items-center gap-1">
             <ShieldCheck className="w-2.5 h-2.5" /> Admin
           </span>
         );
       case 'operator':
         return (
-          <span className="px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[9px] font-bold uppercase flex items-center gap-1">
+          <span className="px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[11px] font-bold uppercase flex items-center gap-1">
             <Shield className="w-2.5 h-2.5" /> Operator
           </span>
         );
       default:
         return (
-          <span className="px-1.5 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-400 font-mono text-[9px] font-bold uppercase flex items-center gap-1">
+          <span className="px-1.5 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-400 font-mono text-[11px] font-bold uppercase flex items-center gap-1">
             <Info className="w-2.5 h-2.5" /> Auditor
           </span>
         );
@@ -448,14 +448,14 @@ function AppShellContent() {
   const sidebarContent = (
     <>
       <div className="p-4 border-b border-white/[0.05] flex items-center gap-3">
-        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-mono font-bold text-white text-xs shadow-md shadow-blue-500/20 border border-white/20">
+        <div className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center font-semibold text-white text-xs">
           AGP
         </div>
         <div>
-          <div className="font-mono font-bold text-xs text-white tracking-tight">
+          <div className="font-semibold text-[13px] text-white tracking-tight">
             REFLEX AGP
           </div>
-          <div className="text-[10px] font-mono text-ink-secondary">
+          <div className="text-[11px] font-mono text-ink-secondary">
             AI Governance Control Plane
           </div>
         </div>
@@ -467,7 +467,7 @@ function AppShellContent() {
           if (visible.length === 0) return null;
           return (
             <div key={group.label}>
-              <div className="px-3 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-ink-secondary/50">
+              <div className="px-3 pb-1 font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-secondary/50">
                 {group.label}
               </div>
               <div className="space-y-1">
@@ -482,10 +482,10 @@ function AppShellContent() {
                         setSidebarOpen(false);
                       }}
                       className={cn(
-                        'w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-mono transition-all text-left cursor-pointer',
+                        'w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] transition-colors text-left cursor-pointer',
                         active
-                          ? 'bg-accent/10 text-accent font-semibold border border-accent/25 shadow-[0_0_12px_rgba(76,141,255,0.1)]'
-                          : 'text-ink-secondary hover:text-white hover:bg-white/[0.04]'
+                          ? 'bg-accent/[0.14] text-accent font-semibold'
+                          : 'text-ink-secondary hover:text-ink-primary hover:bg-white/[0.05]'
                       )}
                     >
                       <Icon className={cn('w-4 h-4', active ? 'text-accent' : 'text-ink-secondary')} />
@@ -503,10 +503,10 @@ function AppShellContent() {
       <div className="p-3 border-t border-white/[0.05] bg-black/20 space-y-2">
         <div className="flex items-center justify-between">
           <div className="min-w-0 flex-1 pr-2">
-            <div className="text-xs font-mono font-bold text-ink-primary truncate">
+            <div className="text-xs font-semibold text-ink-primary truncate">
               {user.full_name}
             </div>
-            <div className="text-[10px] font-mono text-ink-secondary truncate">
+            <div className="text-[11px] font-mono text-ink-secondary truncate">
               {user.email}
             </div>
           </div>
@@ -514,7 +514,7 @@ function AppShellContent() {
         </div>
 
         <div className="pt-2 border-t border-white/[0.04] flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono text-ink-secondary">
+          <div className="flex items-center gap-1.5 text-[11px] font-mono text-ink-secondary">
             <span
               className={cn(
                 'w-2 h-2 rounded-full animate-pulse',
@@ -527,7 +527,7 @@ function AppShellContent() {
 
           <button
             onClick={logout}
-            className="p-1 rounded text-ink-secondary hover:text-rose-400 hover:bg-rose-500/10 transition-colors flex items-center gap-1 font-mono text-[10px]"
+            className="p-1 rounded text-ink-secondary hover:text-rose-400 hover:bg-rose-500/10 transition-colors flex items-center gap-1 font-mono text-[11px]"
             title="Sign Out"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -587,7 +587,7 @@ function AppShellContent() {
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => setShowHelpModal(true)}
-              className="px-2 sm:px-2.5 py-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] text-ink-secondary hover:text-white hover:bg-white/[0.06] hover:border-white/[0.12] font-mono text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] text-ink-secondary hover:text-ink-primary hover:bg-white/[0.06] hover:border-white/[0.12] text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
               title="Getting Started Guide"
               aria-label="Help"
             >
@@ -597,10 +597,10 @@ function AppShellContent() {
 
             <button
               onClick={() => setShowShortcutsModal(true)}
-              className="hidden sm:flex px-2.5 py-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] text-ink-secondary hover:text-white hover:bg-white/[0.06] hover:border-white/[0.12] font-mono text-xs transition-all items-center gap-1 cursor-pointer"
+              className="hidden sm:flex px-2.5 py-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] text-ink-secondary hover:text-ink-primary hover:bg-white/[0.06] hover:border-white/[0.12] text-xs transition-colors items-center gap-1 cursor-pointer"
               title="Keyboard Shortcuts (?)"
             >
-              <span className="text-[10px] text-accent">?</span>
+              <span className="text-[11px] text-accent">?</span>
               <span>Shortcuts</span>
             </button>
 
@@ -621,7 +621,7 @@ function AppShellContent() {
             <span className="font-mono text-[11px] text-rose-300">{apiError}</span>
             <button
               onClick={() => setApiError(null)}
-              className="ml-auto font-mono text-[10px] text-rose-400/70 hover:text-rose-300"
+              className="ml-auto font-mono text-[11px] text-rose-400/70 hover:text-rose-300"
             >
               dismiss
             </button>
@@ -688,7 +688,7 @@ function AppShellContent() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="w-full max-w-lg border border-border bg-surface p-5 shadow-2xl rounded-lg max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
-              <h3 className="font-mono text-sm font-semibold uppercase tracking-wider text-ink-primary flex items-center gap-2">
+              <h3 className="font-mono text-sm font-semibold text-ink-primary flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 text-accent" />
                 Getting Started
               </h3>
@@ -755,7 +755,7 @@ function AppShellContent() {
                           setView(s.viewId);
                           setShowHelpModal(false);
                         }}
-                        className="px-1.5 py-0.5 rounded border border-accent/30 bg-accent/10 text-[10px] font-mono text-accent hover:bg-accent/20 transition-colors"
+                        className="px-1.5 py-0.5 rounded border border-accent/30 bg-accent/10 text-[11px] font-mono text-accent hover:bg-accent/20 transition-colors"
                       >
                         Open {s.linkLabel} →
                       </button>
@@ -767,7 +767,7 @@ function AppShellContent() {
             </div>
 
             <div className="mt-5 pt-3 border-t border-border flex items-center justify-between">
-              <label className="flex items-center gap-2 font-mono text-[11px] text-ink-secondary cursor-pointer select-none">
+              <label className="flex items-center gap-2 text-xs text-ink-secondary cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={hideHelpOnStartup}
@@ -792,7 +792,7 @@ function AppShellContent() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="w-full max-w-md border border-border bg-surface p-5 shadow-2xl rounded-lg">
             <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
-              <h3 className="font-mono text-sm font-semibold uppercase tracking-wider text-ink-primary">
+              <h3 className="font-mono text-sm font-semibold text-ink-primary">
                 Operator Keyboard Shortcuts
               </h3>
               <button

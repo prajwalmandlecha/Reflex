@@ -19,6 +19,68 @@ const config: Config = {
           deep: 'var(--bg-deep)',
           DEFAULT: 'var(--bg)',
         },
+        // Hue discipline: the raw Tailwind palette is aliased onto the app's
+        // token channels so legacy class names resolve to the SAME ramp.
+        // slate -> surface/text ramp (kills the competing blacks),
+        // cyan/blue/indigo -> accent, emerald/rose/amber/red -> the three
+        // signal hues. Nothing new may use these as free colors.
+        slate: {
+          200: 'rgb(var(--rgb-text-primary) / <alpha-value>)',
+          300: 'rgb(var(--rgb-text-primary) / <alpha-value>)',
+          400: 'rgb(var(--rgb-text-secondary) / <alpha-value>)',
+          500: 'rgb(var(--rgb-text-secondary) / <alpha-value>)',
+          800: 'rgb(var(--rgb-surface-2) / <alpha-value>)',
+          900: 'rgb(var(--rgb-surface) / <alpha-value>)',
+          950: 'rgb(var(--rgb-bg-deep) / <alpha-value>)',
+        },
+        cyan: {
+          200: 'rgb(var(--rgb-accent-light) / <alpha-value>)',
+          300: 'rgb(var(--rgb-accent-light) / <alpha-value>)',
+          400: 'rgb(var(--rgb-accent) / <alpha-value>)',
+          500: 'rgb(var(--rgb-accent) / <alpha-value>)',
+        },
+        blue: {
+          400: 'rgb(var(--rgb-accent) / <alpha-value>)',
+          500: 'rgb(var(--rgb-accent) / <alpha-value>)',
+        },
+        indigo: {
+          600: 'rgb(var(--rgb-accent) / <alpha-value>)',
+        },
+        emerald: {
+          300: 'rgb(var(--rgb-healthy) / <alpha-value>)',
+          400: 'rgb(var(--rgb-healthy) / <alpha-value>)',
+          500: 'rgb(var(--rgb-healthy) / <alpha-value>)',
+          600: 'rgb(var(--rgb-healthy) / <alpha-value>)',
+          950: 'rgb(var(--rgb-healthy-dim) / <alpha-value>)',
+        },
+        rose: {
+          200: 'rgb(var(--rgb-stopped) / <alpha-value>)',
+          300: 'rgb(var(--rgb-stopped) / <alpha-value>)',
+          400: 'rgb(var(--rgb-stopped) / <alpha-value>)',
+          500: 'rgb(var(--rgb-stopped) / <alpha-value>)',
+          600: 'rgb(var(--rgb-stopped) / <alpha-value>)',
+          800: 'rgb(var(--rgb-stopped) / <alpha-value>)',
+          950: 'rgb(var(--rgb-stopped-dim) / <alpha-value>)',
+        },
+        amber: {
+          300: 'rgb(var(--rgb-caution) / <alpha-value>)',
+          400: 'rgb(var(--rgb-caution) / <alpha-value>)',
+          500: 'rgb(var(--rgb-caution) / <alpha-value>)',
+          800: 'rgb(var(--rgb-caution) / <alpha-value>)',
+          950: 'rgb(var(--rgb-caution-dim) / <alpha-value>)',
+        },
+        red: {
+          50: 'rgb(255 235 235 / <alpha-value>)',
+          300: 'rgb(var(--rgb-stopped) / <alpha-value>)',
+          400: 'rgb(var(--rgb-stopped) / <alpha-value>)',
+          500: 'rgb(var(--rgb-stopped) / <alpha-value>)',
+        },
+        gray: {
+          200: 'rgb(var(--rgb-text-primary) / <alpha-value>)',
+          300: 'rgb(var(--rgb-text-primary) / <alpha-value>)',
+          400: 'rgb(var(--rgb-text-secondary) / <alpha-value>)',
+          500: 'rgb(var(--rgb-text-secondary) / <alpha-value>)',
+        },
         surface: {
           DEFAULT: 'var(--surface-solid)',
           2: 'var(--surface-2)',

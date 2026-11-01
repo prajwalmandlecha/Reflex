@@ -16,15 +16,13 @@ export function Panel({
   return (
     <div
       className={cn(
-        'glass glass-edge relative flex flex-col rounded-2xl',
+        'glass relative flex flex-col rounded-xl',
         className
       )}
     >
       {title && (
-        <div className="flex items-center justify-between px-5 py-3">
-          <h3 className="font-mono text-[11px] uppercase tracking-widest text-ink-secondary">
-            {title}
-          </h3>
+        <div className="flex items-center justify-between px-5 pt-4 pb-1">
+          <h3 className="text-[13px] font-medium text-ink-primary">{title}</h3>
           {action}
         </div>
       )}
@@ -58,18 +56,21 @@ export function StatTile({
   return (
     <div
       className={cn(
-        'glass glass-edge relative flex flex-col gap-1.5 rounded-2xl p-5 transition-[background-color,border-color,box-shadow] duration-200',
+        'glass relative flex flex-col gap-1 rounded-xl p-5 transition-colors duration-200',
         className
       )}
     >
-      <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-ink-secondary relative z-10">
+      <span className="flex items-center gap-2 text-xs text-ink-secondary">
         {currentAccent && (
-          <span className={cn('h-1.5 w-1.5 rounded-sm', currentAccent.dot)} />
+          <span className={cn('h-1.5 w-1.5 rounded-full', currentAccent.dot)} />
         )}
         {label}
       </span>
-      <span className="font-mono text-2xl text-ink-primary tabular relative z-10">{value}</span>
-      {sub && <span className="font-mono text-[11px] text-ink-secondary relative z-10">{sub}</span>}
+      {/* The data is the loudest element on the tile — number first. */}
+      <span className="text-[26px] font-medium leading-tight text-ink-primary tabular">
+        {value}
+      </span>
+      {sub && <span className="text-xs text-ink-secondary">{sub}</span>}
     </div>
   );
 }

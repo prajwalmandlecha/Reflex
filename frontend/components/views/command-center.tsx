@@ -101,6 +101,15 @@ export function CommandCenterView({
 
   return (
     <div className="flex flex-col gap-4 p-5">
+      {/* Page header — one pattern across all views */}
+      <div className="flex items-baseline justify-between">
+        <div>
+          <h1 className="text-lg font-semibold text-ink-primary">Command Center</h1>
+          <p className="text-xs text-ink-secondary mt-0.5">
+            Live view of every governed call across the fleet
+          </p>
+        </div>
+      </div>
       {/* Summary tiles — "Active Fleet" lives in the header only; spend is live */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatTile
@@ -180,14 +189,14 @@ export function CommandCenterView({
                           <span className="truncate font-mono text-xs text-ink-primary">
                             {alert.title}
                           </span>
-                          <span className="shrink-0 font-mono text-[10px] text-ink-secondary">
+                          <span className="shrink-0 text-xs text-ink-secondary">
                             {formatRelative(alert.timestamp)}
                           </span>
                         </div>
                         <p className="mt-0.5 font-sans text-[11px] leading-snug text-ink-secondary">
                           {alert.detail}
                         </p>
-                        <span className="mt-1 inline-block font-mono text-[9px] uppercase tracking-widest text-ink-secondary/60">
+                        <span className="mt-1 inline-block text-xs text-ink-secondary/70">
                           {alert.source}
                         </span>
                       </div>
@@ -205,7 +214,7 @@ export function CommandCenterView({
           action={
             <button
               onClick={onNavigatePolicies}
-              className="font-mono text-[10px] uppercase tracking-widest text-accent hover:underline"
+              className="font-mono text-[11px] text-accent hover:underline"
             >
               Manage policies
             </button>
@@ -245,7 +254,7 @@ export function CommandCenterView({
                   {capCents > 0 && (
                     <SpendBar used={clsSpend.spend_today_cents} cap={capCents} className="mt-1.5" />
                   )}
-                  <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-ink-secondary">
+                  <div className="mt-1 flex items-center gap-2 text-xs text-ink-secondary">
                     <span>{activeCount}/{clsInstances.length} active</span>
                     <span>·</span>
                     {clsSpend.tools.length > 0 ? (
@@ -262,7 +271,7 @@ export function CommandCenterView({
             })}
             {spend && spend.total_cents > 0 && (
               <div className="flex items-center justify-between border-t border-white/[0.06] px-4 py-2.5 font-mono text-[11px]">
-                <span className="uppercase tracking-widest text-ink-secondary">Fleet total today</span>
+                <span className="text-ink-secondary">Fleet total today</span>
                 <span className="tabular font-semibold text-ink-primary">
                   {formatCurrency(spend.total_cents / 100)}
                 </span>
@@ -279,7 +288,7 @@ export function CommandCenterView({
               {recentActivity.length > 0 && (
                 <span
                   className={cn(
-                    'font-mono text-[10px]',
+                    'font-mono text-[11px]',
                     isRecentActivityStale ? 'text-signal-caution' : 'text-ink-secondary'
                   )}
                   title={isRecentActivityStale ? 'No live traffic recently — rows below are historical' : undefined}
@@ -289,7 +298,7 @@ export function CommandCenterView({
               )}
               <button
                 onClick={() => onNavigateAudit()}
-                className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-widest text-accent hover:underline"
+                className="flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
               >
                 Audit log <ArrowRight className="h-3 w-3" />
               </button>
@@ -319,7 +328,7 @@ export function CommandCenterView({
                       evt.decision === 'allow' ? 'bg-signal-healthy' : 'bg-signal-stopped'
                     )}
                   />
-                  <span className="shrink-0 font-mono text-[10px] text-ink-secondary" title={evt.agentId}>
+                  <span className="shrink-0 text-xs text-ink-secondary" title={evt.agentId}>
                     {evt.agentId}
                   </span>
                   <span className="flex-1 truncate font-mono text-xs text-ink-primary" title={evt.action}>
@@ -327,13 +336,13 @@ export function CommandCenterView({
                   </span>
                   <span
                     className={cn(
-                      'shrink-0 font-mono text-[10px] uppercase tracking-wider',
+                      'shrink-0 font-mono text-[11px] uppercase tracking-wider',
                       evt.decision === 'allow' ? 'text-signal-healthy' : 'text-signal-stopped'
                     )}
                   >
                     {evt.decision}
                   </span>
-                  <span className="shrink-0 font-mono text-[10px] text-ink-secondary tabular">
+                  <span className="shrink-0 text-xs text-ink-secondary tabular">
                     {Math.round(evt.latencyMs)}ms
                   </span>
                 </div>

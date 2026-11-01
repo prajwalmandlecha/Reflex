@@ -19,7 +19,7 @@ export function SpendBar({
       <div className={cn('flex items-center gap-2', className)}>
         <div className="h-1.5 flex-1 rounded-full bg-white/5" />
         {showLabel && (
-          <span className="font-mono text-[10px] text-ink-secondary">N/A</span>
+          <span className="text-xs text-ink-secondary">N/A</span>
         )}
       </div>
     );
@@ -49,7 +49,7 @@ export function SpendBar({
         />
       </div>
       {showLabel && (
-        <span className="whitespace-nowrap font-mono text-[10px] text-ink-secondary tabular">
+        <span className="whitespace-nowrap text-xs text-ink-secondary tabular">
           {formatCurrency(used)} / {formatCurrency(cap)}
         </span>
       )}

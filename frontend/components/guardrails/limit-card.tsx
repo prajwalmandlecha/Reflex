@@ -125,7 +125,7 @@ export function LimitCard({
   return (
     <div
       className={cn(
-        "rounded-lg border transition-all duration-200 overflow-hidden",
+        "rounded-lg border transition-colors duration-200 overflow-hidden",
         expanded
           ? "border-accent/40 bg-slate-900/90 shadow-lg"
           : "border-white/10 bg-slate-950/70 hover:border-white/20"
@@ -161,7 +161,7 @@ export function LimitCard({
             {toolName}
           </span>
 
-          <span className="font-mono text-[11px] text-ink-secondary truncate max-w-md hidden sm:inline">
+          <span className="text-xs text-ink-secondary truncate max-w-md hidden sm:inline">
             {formatSummary()}
           </span>
         </div>
@@ -193,7 +193,7 @@ export function LimitCard({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <Label className="font-mono text-[10px] uppercase text-ink-secondary">
+                  <Label className="font-mono text-[11px] uppercase text-ink-secondary">
                     Max Calls
                   </Label>
                   <Input
@@ -207,7 +207,7 @@ export function LimitCard({
                   />
                 </div>
                 <div>
-                  <Label className="font-mono text-[10px] uppercase text-ink-secondary">
+                  <Label className="font-mono text-[11px] uppercase text-ink-secondary">
                     Window (Sec)
                   </Label>
                   <Input
@@ -233,7 +233,7 @@ export function LimitCard({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <Label className="font-mono text-[10px] uppercase text-ink-secondary">
+                  <Label className="font-mono text-[11px] uppercase text-ink-secondary">
                     Start (HH:MM)
                   </Label>
                   <Input
@@ -245,7 +245,7 @@ export function LimitCard({
                   />
                 </div>
                 <div>
-                  <Label className="font-mono text-[10px] uppercase text-ink-secondary">
+                  <Label className="font-mono text-[11px] uppercase text-ink-secondary">
                     End (HH:MM)
                   </Label>
                   <Input
@@ -263,14 +263,14 @@ export function LimitCard({
           {/* Parameter Limits Section */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+              <span className="flex items-center gap-1.5 text-xs text-ink-secondary">
                 <DollarSign className="h-3 w-3 text-emerald-400" />
                 Parameter Ceilings & Accumulation Spend Caps
               </span>
               <button
                 type="button"
                 onClick={handleAddParam}
-                className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-accent hover:underline"
+                className="flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
               >
                 <Plus className="h-3 w-3" /> Add Parameter Cap
               </button>
@@ -304,7 +304,7 @@ export function LimitCard({
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <div>
-                        <Label className="font-mono text-[9px] uppercase text-ink-secondary">
+                        <Label className="font-mono text-[11px] uppercase text-ink-secondary">
                           Per-Call Max ($)
                         </Label>
                         <Input
@@ -323,7 +323,7 @@ export function LimitCard({
                         />
                       </div>
                       <div>
-                        <Label className="font-mono text-[9px] uppercase text-ink-secondary">
+                        <Label className="font-mono text-[11px] uppercase text-ink-secondary">
                           Daily Cap (Cents)
                         </Label>
                         <Input
@@ -342,7 +342,7 @@ export function LimitCard({
                         />
                       </div>
                       <div>
-                        <Label className="font-mono text-[9px] uppercase text-ink-secondary">
+                        <Label className="font-mono text-[11px] uppercase text-ink-secondary">
                           Hourly Cap (Cents)
                         </Label>
                         <Input
@@ -361,7 +361,7 @@ export function LimitCard({
                         />
                       </div>
                       <div>
-                        <Label className="font-mono text-[9px] uppercase text-ink-secondary">
+                        <Label className="font-mono text-[11px] uppercase text-ink-secondary">
                           Monthly Cap (Cents)
                         </Label>
                         <Input

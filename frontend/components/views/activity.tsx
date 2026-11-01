@@ -60,7 +60,7 @@ export function ActivityView({
     <div className="flex flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="font-mono text-sm uppercase tracking-widest text-ink-primary font-semibold">
+          <h2 className="font-mono text-sm text-ink-primary font-semibold">
             Real-Time Activity & Payload Stream
           </h2>
           <p className="font-sans text-xs text-ink-secondary">
@@ -71,7 +71,7 @@ export function ActivityView({
           {/* Bound to the real /ws/activity socket state — not a hardcoded pulse */}
           <span
             className={cn(
-              'flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest font-semibold',
+              'flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[11px] font-semibold',
               isStreamConnected
                 ? 'border-signal-healthy/20 bg-signal-healthy/10 text-signal-healthy'
                 : 'border-signal-caution/20 bg-signal-caution/10 text-signal-caution'
@@ -120,7 +120,7 @@ export function ActivityView({
             <SelectItem value="deny">Deny</SelectItem>
           </SelectContent>
         </Select>
-        <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary">
+        <span className="text-xs text-ink-secondary">
           {filtered.length} events
         </span>
       </div>
@@ -154,7 +154,7 @@ export function ActivityView({
                   ) : (
                     <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
                   )}
-                  <span className="shrink-0 font-mono text-[10px] text-ink-secondary tabular">
+                  <span className="shrink-0 text-xs text-ink-secondary tabular">
                     {formatTimestamp(evt.timestamp)}
                   </span>
                   <span
@@ -169,7 +169,7 @@ export function ActivityView({
                   </span>
                   <span
                     className={cn(
-                      'shrink-0 font-mono text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-sm border',
+                      'shrink-0 font-mono text-[11px] font-bold px-2 py-0.5 rounded-sm border',
                       evt.decision === 'allow'
                         ? 'bg-signal-healthy/10 text-signal-healthy border-signal-healthy/30'
                         : 'bg-signal-stopped/10 text-signal-stopped border-signal-stopped/30'
@@ -177,7 +177,7 @@ export function ActivityView({
                   >
                     {evt.decision}
                   </span>
-                  <span className="shrink-0 font-mono text-[10px] text-ink-secondary tabular">
+                  <span className="shrink-0 text-xs text-ink-secondary tabular">
                     {latency}ms
                   </span>
                 </div>
@@ -209,7 +209,7 @@ export function ActivityView({
                       <div>
                         <div className="flex items-center gap-1.5 mb-1">
                           <Terminal className="h-3 w-3 text-cyan-400" />
-                          <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary font-semibold">
+                          <span className="text-xs text-ink-secondary font-semibold">
                             Input Argument Payload
                           </span>
                         </div>
@@ -221,7 +221,7 @@ export function ActivityView({
                       <div>
                         <div className="flex items-center gap-1.5 mb-1">
                           <Zap className="h-3 w-3 text-emerald-400" />
-                          <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary font-semibold">
+                          <span className="text-xs text-ink-secondary font-semibold">
                             Tool Execution Response Payload
                           </span>
                         </div>
@@ -241,7 +241,7 @@ export function ActivityView({
                       <div>
                         <div className="flex items-center gap-1.5 mb-1">
                           <Shield className="h-3 w-3 text-accent" />
-                          <span className="font-mono text-[10px] uppercase tracking-widest text-ink-secondary font-semibold">
+                          <span className="text-xs text-ink-secondary font-semibold">
                             Governance Decision & Reason
                           </span>
                         </div>
@@ -256,7 +256,7 @@ export function ActivityView({
                           <div className="flex items-center justify-between pb-1 border-b border-white/5 mb-1.5">
                             <span
                               className={cn(
-                                'font-mono text-[10px] uppercase tracking-widest font-bold',
+                                'font-mono text-[11px] font-bold',
                                 isDeny ? 'text-signal-stopped' : 'text-signal-healthy'
                               )}
                             >
