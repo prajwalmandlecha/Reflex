@@ -251,8 +251,13 @@ async def init_db_schema():
         target_user_id          VARCHAR(64) DEFAULT '',
         target_email            VARCHAR(255) DEFAULT '',
         details                 JSONB DEFAULT '{}',
-        created_at              TIMESTAMPTZ DEFAULT NOW()
+        created_at              TIMESTAMPTZ DEFAULT NOW(),
+        prev_hash               VARCHAR(64) DEFAULT '',
+        entry_hash              VARCHAR(64) DEFAULT ''
     );
+    -- Self-healing: hash-chain columns for the ops trail (added 2026-11).
+    ALTER TABLE user_audit_log ADD COLUMN IF NOT EXISTS prev_hash VARCHAR(64) DEFAULT '';
+    ALTER TABLE user_audit_log ADD COLUMN IF NOT EXISTS entry_hash VARCHAR(64) DEFAULT '';
 
     CREATE TABLE IF NOT EXISTS guardrail_versions (
         id                      BIGSERIAL PRIMARY KEY,

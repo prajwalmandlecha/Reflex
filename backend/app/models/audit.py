@@ -44,3 +44,4 @@ class AuditVerificationResult(BaseModel):
     total_records: int
     verified_until_id: int
     error_message: str | None = None
+    ops_trail: dict | None = None  # second verdict: user_audit_log chain

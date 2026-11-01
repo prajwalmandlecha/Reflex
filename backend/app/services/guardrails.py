@@ -12,6 +12,7 @@ import yaml
 from app.database import get_pool
 from app.models.guardrail import (
     GuardrailDiffChange,
+    ToolRedaction,
     GuardrailDiffResponse,
     GuardrailManifest,
     GuardrailMetadata,
@@ -165,12 +166,29 @@ async def assemble_manifest(scope: str, target_id: str | None = None) -> Guardra
                 norm_target,
             )
 
+
         if not class_row:
             raise ValueError(f"Agent class '{norm_target}' not found")
 
         raw_constraints = class_row["default_constraints"]
         constraints = json.loads(raw_constraints) if isinstance(raw_constraints, str) else (raw_constraints or {})
         allowed_tools = list(class_row["default_allowed_tools"] or [])
+        # Param-level redaction configured on the class's tools rides the
+        # manifest so it is versioned/diffed with every guardrail change.
+        redaction: dict[str, ToolRedaction] = {}
+        if allowed_tools:
+            async with pool.acquire() as conn:
+                tool_rows = await conn.fetch(
+                    "SELECT name, redact_request_keys, redact_response_keys FROM tools WHERE name = ANY($1)",
+                    allowed_tools,
+                )
+            for tr in tool_rows:
+                req = tr["redact_request_keys"]
+                resp = tr["redact_response_keys"]
+                req = json.loads(req) if isinstance(req, str) else (req or [])
+                resp = json.loads(resp) if isinstance(resp, str) else (resp or [])
+                if req or resp:
+                    redaction[tr["name"]] = ToolRedaction(request=req, response=resp)
 
         # Parse per-tool limits and shared limits from constraints
         limits: dict[str, ToolLimits] = {}
@@ -271,6 +289,7 @@ async def assemble_manifest(scope: str, target_id: str | None = None) -> Guardra
             rules=rules,
             limits=limits,
             shared_limits=shared_limits,
+            redaction=redaction,
         )
 
     else:
@@ -427,6 +446,34 @@ async def split_and_apply_manifest(
                     json.dumps(constraints),
                     target_id,
                 )
+
+                # Param-level redaction write-back: manifest.redaction is the
+                # source of truth for the class's tools — tools listed get the
+                # configured keys, class tools absent from the manifest are
+                # cleared (removal in YAML removes in the pipeline).
+                if manifest.permissions.allowed_tools:
+                    await conn.execute(
+                        """
+                        UPDATE tools
+                        SET redact_request_keys = '[]'::jsonb, redact_response_keys = '[]'::jsonb
+                        WHERE name = ANY($1)
+                        """,
+                        manifest.permissions.allowed_tools,
+                    )
+                for tool_name, red in manifest.redaction.items():
+                    await conn.execute(
+                        """
+                        UPDATE tools
+                        SET redact_request_keys = $1::jsonb, redact_response_keys = $2::jsonb
+                        WHERE name = $3
+                        """,
+                        json.dumps(red.request), json.dumps(red.response), tool_name,
+                    )
+                from app.services.config_propagation import cache_tool_routing
+                try:
+                    await cache_tool_routing()
+                except Exception:
+                    pass
 
                 # Compile and upsert class policy
                 rule_dicts = [r.model_dump() for r in manifest.rules]

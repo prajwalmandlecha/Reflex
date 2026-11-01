@@ -15,7 +15,7 @@ import {
 import { formatDateTime, formatTimestamp } from '@/lib/format';
 import type { AuditLogEntry } from '@/lib/types';
 import { api } from '@/lib/api';
-import { Search, Download, Lock, ArrowRight, ShieldCheck, AlertTriangle, AlertCircle } from 'lucide-react';
+import { Search, Download, Lock, ArrowRight, ShieldCheck, AlertTriangle, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
 
 const entryTypeLabel: Record<string, string> = {
   action: 'Action',
@@ -51,7 +51,10 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
   }, [activeTab]);
 
   const [verifying, setVerifying] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggleExpand = (id: string) => setExpanded((prev) => { const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next; });
   const [verifyResult, setVerifyResult] = useState<{
+    ops_trail?: { valid: boolean; total_records: number; unchained?: number; error_message?: string | null } | null;
     valid: boolean;
     total_records: number;
     verified_until_id: number;
@@ -200,14 +203,19 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                 <div>
                   <div className="font-bold uppercase tracking-wider">
                     {verifyResult.valid
-                      ? 'Cryptographic Audit Chain Intact — 0 Tampered Records'
-                      : 'AUDIT LOG INTEGRITY FAILURE DETECTED'}
+                      ? 'Both Audit Chains Intact — 0 Tampered Records'
+                      : 'AUDIT INTEGRITY FAILURE DETECTED'}
                   </div>
                   <div className="text-[11px] opacity-90">
                     {verifyResult.valid
-                      ? `Chain verified — all ${verifyResult.total_records} records intact, no tampering detected.`
+                      ? `Tool-call chain: ${verifyResult.total_records} records verified. Ops trail: ${verifyResult.ops_trail ? `${verifyResult.ops_trail.total_records} records verified${verifyResult.ops_trail.unchained ? ` (${verifyResult.ops_trail.unchained} pre-chain legacy rows)` : ''}` : 'not checked'}.`
                       : verifyResult.error_message || 'Database records have been tampered with or modified.'}
                   </div>
+                  {verifyResult.ops_trail && !verifyResult.ops_trail.valid && (
+                    <div className="mt-1 text-[11px] font-bold uppercase">
+                      Ops trail failure: {verifyResult.ops_trail.error_message}
+                    </div>
+                  )}
                   {!verifyResult.valid && failedRecordId && (
                     <div className="mt-1 font-mono text-[11px] font-bold uppercase tracking-wider">
                       First broken record: #{failedRecordId} — highlighted in the table below.
@@ -264,16 +272,21 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                 </thead>
                 <tbody>
                   {filtered.map((entry) => (
+                    <>
                     <tr
                       key={entry.id}
+                      onClick={() => toggleExpand(entry.id)}
                       className={cn(
-                        'border-b border-white/5 transition-colors hover:bg-white/5',
+                        'cursor-pointer border-b border-white/5 transition-colors hover:bg-white/5',
                         failedRecordId &&
                           entry.id === failedRecordId &&
                           'bg-signal-stopped/10 ring-1 ring-inset ring-signal-stopped/50'
                       )}
                     >
-                      <td className="whitespace-nowrap px-4 py-2 font-mono text-[11px] tabular text-ink-secondary/70">
+                      <td className="whitespace-nowrap px-2 py-2 font-mono text-[11px] tabular text-ink-secondary/70">
+                        {expanded.has(entry.id)
+                          ? <ChevronDown className="h-3.5 w-3.5 text-ink-secondary" />
+                          : <ChevronRight className="h-3.5 w-3.5 text-ink-secondary" />}
                         #{entry.id}
                       </td>
                       <td className="whitespace-nowrap px-4 py-2 text-xs text-ink-secondary tabular">
@@ -323,6 +336,32 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                         {entry.latencyMs || entry.total_latency_ms ? `${entry.latencyMs || entry.total_latency_ms}ms` : '—'}
                       </td>
                     </tr>
+                    {expanded.has(entry.id) && (
+                      <tr className="border-b border-white/5 bg-bg-deep">
+                        <td colSpan={7} className="px-6 py-3">
+                          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                            <div>
+                              <div className="mb-1 text-xs font-semibold text-ink-secondary">Request params <span className="text-ink-secondary/50">(redacted)</span></div>
+                              <pre className="max-h-44 overflow-auto rounded-lg border border-white/[0.06] bg-slate-950 p-2.5 font-mono text-[11px] text-ink-primary">
+                                {entry.params && Object.keys(entry.params).length > 0 ? JSON.stringify(entry.params, null, 2) : '—'}
+                              </pre>
+                            </div>
+                            <div>
+                              <div className="mb-1 text-xs font-semibold text-ink-secondary">Response body <span className="text-ink-secondary/50">(redacted)</span></div>
+                              <pre className="max-h-44 overflow-auto rounded-lg border border-white/[0.06] bg-slate-950 p-2.5 font-mono text-[11px] text-ink-primary">
+                                {(() => {
+                                  const rd = entry.responseData ?? (entry as any).response_data;
+                                  if (!rd) return '—';
+                                  const obj = typeof rd === 'string' ? (() => { try { return JSON.parse(rd); } catch { return rd; } })() : rd;
+                                  return JSON.stringify(obj, null, 2);
+                                })()}
+                              </pre>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </>
                   ))}
                 </tbody>
               </table>

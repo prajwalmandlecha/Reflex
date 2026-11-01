@@ -262,28 +262,56 @@ async def log_system_action(
     target_email: str = "",
     details: Optional[dict] = None
 ):
-    """Log administrative, governance, policy, fleet, user, or connection operations into user_audit_log."""
+    """Append an entry to the hash-chained ops trail (user_audit_log).
+
+    THE single writer for this table — every admin/governance operation must
+    go through here so the chain stays continuous. Content hash covers
+    actor/action/target/details/created_at; prev_hash links to the last row
+    (row-locked to serialize concurrent appends)."""
     try:
         actor_id = actor.get("id", "system") if isinstance(actor, dict) else "system"
         actor_email = actor.get("email", "system@reflex.local") if isinstance(actor, dict) else "system@reflex.local"
+        target_id = target_id or ""
+        target_email = target_email or ""
+        details_clean = details or {}
+        created_at = datetime.datetime.now(datetime.timezone.utc)
+        content = json.dumps(
+            {
+                "actor_id": actor_id,
+                "actor_email": actor_email,
+                "action": action,
+                "target_user_id": target_id,
+                "target_email": target_email,
+                "details": details_clean,
+                "created_at": created_at.isoformat(),
+            },
+            separators=(",", ":"),
+            ensure_ascii=False,
+            sort_keys=True,
+        )
         pool = get_pool()
         async with pool.acquire() as conn:
-            await conn.execute(
-                """
-                INSERT INTO user_audit_log (actor_id, actor_email, action, target_user_id, target_email, details)
-                VALUES ($1, $2, $3, $4, $5, $6::jsonb)
-                """,
-                actor_id,
-                actor_email,
-                action,
-                target_id or "",
-                target_email or "",
-                json.dumps(details or {})
-            )
+            async with conn.transaction():
+                prev = await conn.fetchval(
+                    "SELECT entry_hash FROM user_audit_log ORDER BY id DESC LIMIT 1 FOR UPDATE"
+                )
+                prev_hash = prev or ""
+                h = hashlib.sha256()
+                h.update(prev_hash.encode())
+                h.update(content.encode())
+                await conn.execute(
+                    """
+                    INSERT INTO user_audit_log
+                        (actor_id, actor_email, action, target_user_id, target_email, details, created_at, prev_hash, entry_hash)
+                    VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
+                    """,
+                    actor_id, actor_email, action, target_id, target_email,
+                    json.dumps(details_clean), created_at, prev_hash, h.hexdigest(),
+                )
     except Exception:
         # Audit writes must never block the triggering operation, but failures
         # must be loud and carry the traceback — a silent audit gap is worse
         # than a failed request in a governance product.
         logger.exception(
-            "Failed to write system audit log (action=%s target=%s)", action, target_id or ""
+            "Failed to write ops trail entry (action=%s target=%s)", action, target_id or ""
         )

@@ -246,11 +246,79 @@ async def verify_audit_log_integrity(current_user: dict = Depends(require_permis
         prev_hash = r["entry_hash"]
         last_good_id = r["id"]
 
+    ops_result = await _verify_ops_trail(pool)
+
     return AuditVerificationResult(
-        valid=True,
+        valid=ops_result["valid"],
         total_records=len(rows),
         verified_until_id=last_good_id,
+        ops_trail=ops_result,
     )
+
+
+async def _verify_ops_trail(pool) -> dict:
+    """Verify the hash chain of the ops trail (user_audit_log).
+
+    Rows written before the chain existed carry entry_hash='' — linkage-only
+    (their count is reported as unchained so a blanked trail is visible)."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT id, actor_id, actor_email, action, target_user_id, target_email, details, created_at, prev_hash, entry_hash FROM user_audit_log ORDER BY id ASC"
+        )
+
+    unchained = 0
+    prev_hash = ""
+    last_good_id = 0
+    for r in rows:
+        row_prev = r["prev_hash"] or ""
+        if row_prev != prev_hash:
+            return {
+                "valid": False,
+                "total_records": len(rows),
+                "unchained": unchained,
+                "error_message": f"Ops trail chain mismatch at row ID {r['id']}: expected prev_hash '{prev_hash}', got '{r['prev_hash']}'",
+            }
+        if not r["entry_hash"]:
+            # Pre-chain legacy row — linkage only.
+            unchained += 1
+            continue
+        details = r["details"]
+        if isinstance(details, str):
+            try:
+                details = json.loads(details)
+            except (json.JSONDecodeError, TypeError):
+                details = {}
+        created_at = r["created_at"]
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=datetime.timezone.utc)
+        content = json.dumps(
+            {
+                "actor_id": r["actor_id"],
+                "actor_email": r["actor_email"],
+                "action": r["action"],
+                "target_user_id": r["target_user_id"] or "",
+                "target_email": r["target_email"] or "",
+                "details": details,
+                "created_at": created_at.astimezone(datetime.timezone.utc).isoformat(),
+            },
+            separators=(",", ":"),
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        h = hashlib.sha256()
+        h.update(prev_hash.encode())
+        h.update(content.encode())
+        if h.hexdigest() != r["entry_hash"]:
+            return {
+                "valid": False,
+                "total_records": len(rows),
+                "unchained": unchained,
+                "error_message": f"Ops trail content hash mismatch at row ID {r['id']}: stored entry_hash does not match recomputed content hash",
+            }
+        prev_hash = r["entry_hash"]
+        last_good_id = r["id"]
+
+    return {"valid": True, "total_records": len(rows), "unchained": unchained, "error_message": None}
 
 
 @router.get("/export")

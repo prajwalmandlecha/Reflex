@@ -121,13 +121,7 @@ async def create_user(
         )
 
         # Audit Log
-        await conn.execute(
-            """
-            INSERT INTO user_audit_log (actor_id, actor_email, action, target_user_id, target_email, details)
-            VALUES ($1, $2, 'user_created', $3, $4, $5)
-            """,
-            current_user["id"], current_user["email"], user_id, req.email.lower(),
-            json.dumps({"role": req.role, "full_name": req.full_name})
+        await log_system_action(current_user, "user_created", current_user["id"], current_user["email"], user_id, req.email.lower(), json.dumps({"role": req.role, "full_name": req.full_name})
         )
 
         return dict(row)
@@ -198,13 +192,7 @@ async def update_user(
             await conn.execute("UPDATE user_sessions SET revoked = true WHERE user_id = $1", user_id)
 
         # Audit Log
-        await conn.execute(
-            """
-            INSERT INTO user_audit_log (actor_id, actor_email, action, target_user_id, target_email, details)
-            VALUES ($1, $2, 'user_updated', $3, $4, $5)
-            """,
-            current_user["id"], current_user["email"], user_id, user["email"],
-            json.dumps({"updated_fields": [k for k, v in req.model_dump().items() if v is not None]})
+        await log_system_action(current_user, "user_updated", current_user["id"], current_user["email"], user_id, user["email"], json.dumps({"updated_fields": [k for k, v in req.model_dump().items() if v is not None]})
         )
 
         return dict(row)
@@ -236,15 +224,8 @@ async def toggle_user_suspension(
         if new_status == "suspended":
             await conn.execute("UPDATE user_sessions SET revoked = true WHERE user_id = $1", user_id)
 
-        # Audit Log
-        await conn.execute(
-            """
-            INSERT INTO user_audit_log (actor_id, actor_email, action, target_user_id, target_email, details)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            """,
-            current_user["id"], current_user["email"], f"user_{new_status}", user_id, user["email"],
-            json.dumps({"new_status": new_status})
-        )
+        # Ops trail (hash-chained)
+        await log_system_action(current_user, f"user_{new_status}", user_id, user["email"], {"new_status": new_status})
 
         return {"status": "success", "user_id": user_id, "new_status": new_status}
 
@@ -271,14 +252,8 @@ async def reset_user_password(
         # Revoke sessions so user must log in with new password
         await conn.execute("UPDATE user_sessions SET revoked = true WHERE user_id = $1", user_id)
 
-        # Audit Log
-        await conn.execute(
-            """
-            INSERT INTO user_audit_log (actor_id, actor_email, action, target_user_id, target_email, details)
-            VALUES ($1, $2, 'password_reset', $3, $4, '{}')
-            """,
-            current_user["id"], current_user["email"], user_id, user["email"]
-        )
+        # Ops trail (hash-chained)
+        await log_system_action(current_user, "password_reset", user_id, user["email"], {})
 
         return {"status": "success", "message": f"Password reset successfully for user {user['email']}"}
 
@@ -300,13 +275,7 @@ async def delete_user(
 
         await conn.execute("DELETE FROM users WHERE id = $1", user_id)
 
-        # Audit Log
-        await conn.execute(
-            """
-            INSERT INTO user_audit_log (actor_id, actor_email, action, target_user_id, target_email, details)
-            VALUES ($1, $2, 'user_deleted', $3, $4, '{}')
-            """,
-            current_user["id"], current_user["email"], user_id, user["email"]
-        )
+        # Ops trail (hash-chained)
+        await log_system_action(current_user, "user_deleted", user_id, user["email"], {})
 
         return {"status": "success", "message": f"User {user['email']} deleted successfully"}

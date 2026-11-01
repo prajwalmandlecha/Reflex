@@ -91,6 +91,11 @@ class SharedToolLimits(BaseModel):
     rate_limits: list[SharedRateLimitConfig] = Field(default_factory=list)
 
 
+class ToolRedaction(BaseModel):
+    request: list[str] = Field(default_factory=list)
+    response: list[str] = Field(default_factory=list)
+
+
 class GuardrailManifest(BaseModel):
     schema_version: str = "1.0"
     metadata: GuardrailMetadata
@@ -98,6 +103,9 @@ class GuardrailManifest(BaseModel):
     rules: list[GuardrailRule] = Field(default_factory=list)
     limits: dict[str, ToolLimits] = Field(default_factory=dict)
     shared_limits: dict[str, SharedToolLimits] = Field(default_factory=dict)
+    # Param-level redaction per tool (keys scrubbed from audit log + live
+    # stream; never from the downstream call). Versioned with the manifest.
+    redaction: dict[str, ToolRedaction] = Field(default_factory=dict)
 
 
 class GuardrailImportRequest(BaseModel):
