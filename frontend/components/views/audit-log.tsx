@@ -110,7 +110,7 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
             Audit Log & Cryptographic Verification
           </h2>
           <p className="font-sans text-xs text-ink-secondary">
-            Immutable, SHA-256 hash-chained historical record of all tool calls, governance decisions, and system events.
+            Immutable historical record of every tool call, governance decision, and system event — tamper-evident by design.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -164,7 +164,7 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
               : 'text-ink-secondary hover:text-ink-primary hover:bg-white/5'
           )}
         >
-          Agent Tool Calls (SHA-256 Chained)
+          Agent tool calls
         </button>
         <button
           onClick={() => setActiveTab('system')}
@@ -205,7 +205,7 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                   </div>
                   <div className="text-[11px] opacity-90">
                     {verifyResult.valid
-                      ? `Successfully validated SHA-256 hash signatures across all ${verifyResult.total_records} database records.`
+                      ? `Chain verified — all ${verifyResult.total_records} records intact, no tampering detected.`
                       : verifyResult.error_message || 'Database records have been tampered with or modified.'}
                   </div>
                   {!verifyResult.valid && failedRecordId && (
