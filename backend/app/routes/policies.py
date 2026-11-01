@@ -118,6 +118,19 @@ async def create_policy(p: PolicyCreate, current_user: dict = Depends(require_pe
 
     if p.status == "active":
         await cache_active_policies()
+
+    # Any policy write lands in the guardrail version timeline — the policies
+    # table is live compiled state; guardrail_versions is THE history. This
+    # closes the version-store split: no authoring surface bypasses it.
+    try:
+        await create_snapshot(
+            p.scope,
+            p.target_id,
+            changed_by=current_user.get("email", "operator"),
+            change_summary=f"Policy '{p.name}' created ({p.type})",
+        )
+    except Exception as e:
+        logger.warning("Failed to snapshot guardrail state after policy create: %s", e)
         await publish_config_update("policy", str(row["id"]))
 
     try:
@@ -203,6 +216,16 @@ async def update_policy(policy_id: int, p: PolicyUpdate, current_user: dict = De
     await log_system_action(current_user, "policy_updated", str(policy_id), name, {"version": new_version, "status": status_val})
 
     await cache_active_policies()
+    try:
+        await create_snapshot(
+            p.scope,
+            p.target_id,
+            changed_by=current_user.get("email", "operator"),
+            change_summary=f"Policy '{p.name}' updated",
+        )
+    except Exception as e:
+        logger.warning("Failed to snapshot guardrail state after policy update: %s", e)
+
     await publish_config_update("policy", str(policy_id))
 
     try:
@@ -236,6 +259,14 @@ async def delete_policy(policy_id: int, current_user: dict = Depends(require_per
         if not row:
             raise HTTPException(status_code=404, detail=f"Policy ID {policy_id} not found")
 
+        try:
+            await create_snapshot(
+                row["scope"], row["target_id"],
+                changed_by=current_user.get("email", "operator"),
+                change_summary=f"Policy '{row['name']}' deleted",
+            )
+        except Exception as e:
+            logger.warning("Failed to snapshot guardrail state before policy delete: %s", e)
         await conn.execute("DELETE FROM policies WHERE id = $1", policy_id)
 
         await conn.execute(

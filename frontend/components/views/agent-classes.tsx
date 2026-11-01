@@ -779,73 +779,15 @@ function ClassForm({
         )}
       </div>
 
-      {/* Param-level redaction — authored here, versioned with the class guardrail profile */}
-      {selectedTools.length > 0 && (
-        <div className="border border-white/[0.06] bg-white/[0.02] rounded-lg p-3.5 space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <EyeOff className="h-3.5 w-3.5 text-amber-400" />
-              <span className="text-xs font-semibold text-ink-primary">Redaction</span>
-            </div>
-            <span className="text-[11px] text-ink-secondary/60">audit log + live stream only — the bank always receives real values</span>
-          </div>
-          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-            {selectedTools.map((toolName) => {
-              const red = redactFor(toolName);
-              const schemaProps = schemaPropsFor(toolName).filter((k) => !red.request.includes(k));
-              const t = tools.find((x) => x.name === toolName);
-              return (
-                <div key={toolName} className="rounded border border-white/[0.06] bg-slate-950/60 p-2.5 space-y-1.5">
-                  <div className="font-mono text-xs text-cyan-300 font-semibold">{toolName}</div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[11px] text-ink-secondary w-14">redact:</span>
-                    {red.request.length === 0 && <span className="text-[11px] text-ink-secondary/50">none</span>}
-                    {red.request.map((k) => (
-                      <span key={k} className="inline-flex items-center gap-1 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] text-amber-400">
-                        {k}
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => setRedact(toolName, 'request', red.request.filter((x) => x !== k))}
-                            className="text-amber-400/60 hover:text-amber-300"
-                            aria-label={`Remove ${k}`}
-                          >
-                            ×
-                          </button>
-                        )}
-                      </span>
-                    ))}
-                    {canEdit && schemaProps.length > 0 && (
-                      <select
-                        value=""
-                        onChange={(e) => {
-                          if (e.target.value) setRedact(toolName, 'request', [...red.request, e.target.value]);
-                        }}
-                        className="rounded border border-white/[0.1] bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary outline-none"
-                      >
-                        <option value="">+ add param…</option>
-                        {schemaProps.map((k) => (
-                          <option key={k} value={k}>{k}</option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <p className="text-[11px] text-ink-secondary/70">
-            Changes are versioned with this class&apos;s guardrail profile — review history under History above.
-          </p>
-        </div>
-      )}
-
       {/* Visual Dynamic Tool Constraints Configurator */}
       <VisualConstraintEditor
         selectedTools={selectedTools}
         tools={tools}
         constraintsJson={constraintsJson}
         setConstraintsJson={setConstraintsJson}
+        redactFor={redactFor}
+        setRedact={setRedact}
+        canEdit={canEdit}
       />
 
       <div className="flex justify-end gap-2 pt-2">
@@ -927,11 +869,17 @@ function VisualConstraintEditor({
   tools,
   constraintsJson,
   setConstraintsJson,
+  redactFor,
+  setRedact,
+  canEdit,
 }: {
   selectedTools: string[];
   tools: BankTool[];
   constraintsJson: string;
   setConstraintsJson: (s: string) => void;
+  redactFor: (toolName: string) => { request: string[]; response: string[] };
+  setRedact: (toolName: string, kind: 'request' | 'response', keys: string[]) => void;
+  canEdit: boolean;
 }) {
   const [targetTool, setTargetTool] = useState<string>(selectedTools[0] || '');
   // All fields start EMPTY so nothing is added unless the user explicitly fills
@@ -971,6 +919,11 @@ function VisualConstraintEditor({
       })
       .map(([name]) => name);
   }, [targetToolMeta]);
+
+  const schemaPropsFor = (toolName: string): string[] =>
+    Object.keys(
+      ((tools.find((x) => x.name === toolName)?.input_schema as any)?.properties || {})
+    );
 
   const requiredParams = useMemo(() => {
     const schema = (targetToolMeta?.input_schema || {}) as Record<string, any>;
@@ -1168,7 +1121,7 @@ function VisualConstraintEditor({
           />
           <Clock className="h-4 w-4 text-cyan-400 shrink-0" />
           <span className="font-mono text-xs text-ink-primary font-semibold">
-            Dynamic Operational Constraints (Rate Limits & Parameter Spend Caps)
+            Per-Tool Guardrails (Rate Limits, Spend Caps, Redaction)
           </span>
         </CollapsibleTrigger>
       </div>
@@ -1462,6 +1415,61 @@ function VisualConstraintEditor({
                 />
               </div>
             </div>
+
+            {/* Redaction — same per-tool surface as caps and windows */}
+            {targetTool && (
+              <div className="rounded border border-amber-500/15 bg-amber-500/[0.03] p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
+                    <EyeOff className="h-3.5 w-3.5 text-amber-400" />
+                    Redaction — {targetTool}
+                  </span>
+                  <span className="text-[10px] text-ink-secondary/60">audit + stream only; bank gets real values</span>
+                </div>
+                {(() => {
+                  const red = redactFor(targetTool);
+                  const schemaProps = schemaPropsFor(targetTool).filter((k) => !red.request.includes(k));
+                  return (
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="text-[11px] text-ink-secondary w-14">redact:</span>
+                      {red.request.length === 0 && <span className="text-[11px] text-ink-secondary/50">none</span>}
+                      {red.request.map((k) => (
+                        <span key={k} className="inline-flex items-center gap-1 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] text-amber-400">
+                          {k}
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => setRedact(targetTool, 'request', red.request.filter((x) => x !== k))}
+                              className="text-amber-400/60 hover:text-amber-300"
+                              aria-label={`Remove ${k}`}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                      {canEdit && schemaProps.length > 0 && (
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value) setRedact(targetTool, 'request', [...red.request, e.target.value]);
+                          }}
+                          className="rounded border border-white/[0.1] bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary outline-none cursor-pointer"
+                        >
+                          <option value="">+ add param…</option>
+                          {schemaProps.map((k) => (
+                            <option key={k} value={k}>{k}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  );
+                })()}
+                <p className="text-[10px] text-ink-secondary/60">
+                  Versioned with this class&apos;s guardrail profile — see History.
+                </p>
+              </div>
+            )}
 
             <Button
               type="button"
