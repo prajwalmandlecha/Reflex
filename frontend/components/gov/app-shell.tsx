@@ -18,8 +18,7 @@ import type {
 import { EmergencyStopControl } from '@/components/gov/emergency-stop';
 import { StatusBadge } from '@/components/gov/status-badge';
 import { formatCurrency } from '@/lib/format';
-import {
-  LayoutDashboard,
+import { LayoutDashboard,
   Bot,
   Boxes,
   ScrollText,
@@ -38,8 +37,7 @@ import {
   Info,
   Globe,
   Menu,
-  X,
-} from 'lucide-react';
+  X, Zap } from 'lucide-react';
 
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
@@ -460,14 +458,14 @@ function AppShellContent() {
   const sidebarContent = (
     <>
       <div className="p-4 border-b border-white/[0.05] flex items-center gap-3">
-        <div className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center font-semibold text-white text-xs">
-          AGP
+        <div className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center shadow-[0_0_16px_rgba(92,148,255,0.35)]">
+          <Zap className="h-4 w-4 text-white fill-white" />
         </div>
         <div>
-          <div className="font-semibold text-[13px] text-white tracking-tight">
-            REFLEX AGP
+          <div className="font-bold text-sm text-white tracking-[0.08em] leading-none">
+            REFLEX
           </div>
-          <div className="text-[11px] font-mono text-ink-secondary">
+          <div className="text-[10px] text-ink-secondary mt-0.5">
             AI Governance Control Plane
           </div>
         </div>

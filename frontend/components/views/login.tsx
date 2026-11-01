@@ -2,8 +2,7 @@
 
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
-import {
-  ArrowRight,
+import {ArrowRight,
   Eye,
   EyeOff,
   Mail,
@@ -12,8 +11,7 @@ import {
   Shield,
   Info,
   Check,
-  Sparkles,
-} from 'lucide-react';
+  Sparkles, Zap } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface DemoRole {
@@ -98,17 +96,17 @@ export function LoginView() {
         {/* Brand Header — Matches AppShell sidebar branding */}
         <div className="flex flex-col items-center text-center gap-2">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-mono font-bold text-white text-sm shadow-lg shadow-blue-500/20 border border-white/20">
-              AGP
+            <div className="w-10 h-10 rounded-xl bg-accent flex items-center justify-center shadow-[0_0_20px_rgba(92,148,255,0.4)]">
+              <Zap className="h-5 w-5 text-white fill-white" />
             </div>
             <div className="text-left">
-              <div className="font-mono font-bold text-base text-white tracking-tight flex items-center gap-2">
-                REFLEX AGP
-                <span className="px-1.5 py-0.2 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[11px] font-semibold uppercase tracking-wide">
+              <div className="font-bold text-lg text-white tracking-[0.08em] leading-none flex items-center gap-2">
+                REFLEX
+                <span className="px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-[10px] font-semibold uppercase tracking-wide">
                   LIVE
                 </span>
               </div>
-              <div className="text-[11px] font-mono text-ink-secondary">
+              <div className="text-[11px] text-ink-secondary mt-1">
                 AI Governance Control Plane
               </div>
             </div>
