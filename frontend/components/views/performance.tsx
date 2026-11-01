@@ -8,7 +8,7 @@ import { LatencyBreakdownBar } from '@/components/gov/latency-breakdown';
 import { LiveMetricsPanel } from '@/components/gov/live-metrics-panel';
 import { OverheadGauge } from '@/components/gov/overhead-gauge';
 
-export function PerformanceView() {
+export function PerformanceView({ loading = false }: { loading?: boolean }) {
   const { data: wsMetrics, isConnected } = useWebSocket<MetricsSnapshot>('/ws/metrics');
   const [initialMetrics, setInitialMetrics] = useState<MetricsSnapshot | null>(null);
 
@@ -30,7 +30,8 @@ export function PerformanceView() {
   // The metrics buffer only accumulates LIVE gateway events in the current
   // window. With zero requests there is nothing to instrument — say so
   // instead of rendering a wall of 0.00ms that reads as broken.
-  const noLiveTraffic = (currentMetrics?.total_requests || 0) === 0;
+  const metricsLoaded = currentMetrics !== null;
+  const noLiveTraffic = metricsLoaded && (currentMetrics?.total_requests || 0) === 0;
 
   return (
     <div className="space-y-6 p-4">
@@ -54,7 +55,20 @@ export function PerformanceView() {
         </div>
       </div>
 
-      {noLiveTraffic ? (
+      {currentMetrics === null || loading ? (
+        <div className="space-y-3 rounded-lg border border-white/[0.06] bg-slate-900/60 p-6">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-3 animate-pulse" style={{ animationDelay: `${i * 120}ms` }}>
+              <span className="h-8 w-24 rounded bg-white/[0.05]" />
+              <span className="h-3 flex-1 rounded bg-white/[0.04]" />
+              <span className="h-3 w-16 rounded bg-white/[0.05]" />
+            </div>
+          ))}
+          <p className="pt-1 text-center font-mono text-[11px] text-ink-secondary/60">
+            Fetching live metrics…
+          </p>
+        </div>
+      ) : noLiveTraffic ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/[0.08] bg-slate-900/40 p-12 text-center">
           <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-signal-caution" />
           <p className="font-mono text-xs font-semibold text-ink-primary">

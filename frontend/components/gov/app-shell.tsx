@@ -151,6 +151,9 @@ function AppShellContent() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [connectionsLoading, setConnectionsLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // True until the current view's first data fetch resolves — lets views show
+  // a loading state instead of flashing "no data" before content arrives.
+  const [viewLoading, setViewLoading] = useState(true);
 
   const operatorName = user?.full_name || 'Operator';
 
@@ -272,6 +275,7 @@ function AppShellContent() {
 
   const fetchForView = useCallback((v: ViewId) => {
     if (!user) return;
+    const jobs: Promise<unknown>[] = [];
     switch (v) {
       case 'command':
         api.getAgentClasses().then(setClasses).catch(() => {});
@@ -308,9 +312,9 @@ function AppShellContent() {
         }
         break;
       case 'activity':
-        api.getDashboardActivity().then((act) => {
+        jobs.push(api.getDashboardActivity().then((act) => {
           if (Array.isArray(act)) setActivityFeed(act);
-        }).catch(() => {});
+        }).catch(() => {}));
         break;
       case 'audit':
         api.getAuditLog().then(setAuditEntries).catch(() => {});
@@ -322,6 +326,7 @@ function AppShellContent() {
         }).catch(() => {});
         break;
     }
+    return Promise.all(jobs);
   }, [user, connections.length]);
 
   const reloadData = useCallback(() => {
@@ -373,9 +378,16 @@ function AppShellContent() {
 
   useEffect(() => {
     if (!isVisible || !user) return;
-    fetchForView(view);
+    let cancelled = false;
+    setViewLoading(true);
+    Promise.resolve(fetchForView(view)).finally(() => {
+      if (!cancelled) setViewLoading(false);
+    });
     const timer = setInterval(() => fetchForView(view), 10_000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [view, isVisible, user, fetchForView]);
 
   const handleFleetAction = async (action: 'stop' | 'resume') => {
@@ -660,8 +672,8 @@ function AppShellContent() {
           {view === 'classes' && <AgentClassesView classes={classes} instances={instances} onRefresh={reloadData} />}
           {view === 'policies' && <PoliciesView policies={policies} classes={classes} instances={instances} onRefresh={reloadData} />}
           {view === 'bank' && <BankConnectionsView connections={connections} isLoading={connectionsLoading} onRefresh={reloadData} />}
-          {view === 'activity' && <ActivityView activityFeed={activityFeed} classes={classes} isStreamConnected={isActivityWsConnected} />}
-          {view === 'performance' && <PerformanceView />}
+          {view === 'activity' && <ActivityView activityFeed={activityFeed} classes={classes} isStreamConnected={isActivityWsConnected} loading={viewLoading} />}
+          {view === 'performance' && <PerformanceView loading={viewLoading} />}
           {view === 'audit' && <AuditLogView entries={auditEntries} />}
           {view === 'estop' && (
             <EmergencyStopView

@@ -19,10 +19,12 @@ export function ActivityView({
   activityFeed,
   classes,
   isStreamConnected = false,
+  loading = false,
 }: {
   activityFeed: ActivityEvent[];
   classes: AgentClass[];
   isStreamConnected?: boolean;
+  loading?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('all');
@@ -127,6 +129,20 @@ export function ActivityView({
 
       {/* Feed */}
       <Panel>
+        {loading && activityFeed.length === 0 && (
+          <div className="space-y-2 p-4">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="flex items-center gap-3 animate-pulse" style={{ animationDelay: `${i * 120}ms` }}>
+                <span className="h-1.5 w-1.5 rounded-full bg-white/10" />
+                <span className="h-3 w-24 rounded bg-white/[0.06]" />
+                <span className="h-3 flex-1 rounded bg-white/[0.04]" />
+                <span className="h-3 w-16 rounded bg-white/[0.06]" />
+              </div>
+            ))}
+            <p className="pt-2 text-center text-[11px] text-ink-secondary/60">Connecting to live stream…</p>
+          </div>
+        )}
+        {!(loading && activityFeed.length === 0) && (
         <div className="max-h-[calc(100vh-260px)] overflow-auto">
           {filtered.map((evt) => {
             const isExpanded = expanded.has(evt.id);
@@ -281,6 +297,7 @@ export function ActivityView({
             </div>
           )}
         </div>
+        )}
       </Panel>
     </div>
   );
