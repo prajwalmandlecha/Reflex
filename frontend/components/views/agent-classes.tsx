@@ -35,6 +35,14 @@ import type { AgentClass, AgentInstance, BankTool } from '@/lib/types';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { Plus, Ban, Wrench, DollarSign, Clock, Settings2, Search, X, CheckCircle2, Trash2, ChevronDown, Eye, Layers, History, Download, Upload, Code2, Shield, EyeOff } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { VersionTimelineDrawer } from '@/components/guardrails/version-timeline';
 import { ImportDialog } from '@/components/guardrails/import-dialog';
 import { RegoInspectDrawer } from '@/components/guardrails/rego-inspect-drawer';
@@ -1448,19 +1456,38 @@ function VisualConstraintEditor({
                           )}
                         </span>
                       ))}
-                      {canEdit && schemaProps.length > 0 && (
-                        <select
-                          value=""
-                          onChange={(e) => {
-                            if (e.target.value) setRedact(targetTool, 'request', [...red.request, e.target.value]);
-                          }}
-                          className="rounded border border-white/[0.1] bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary outline-none cursor-pointer"
-                        >
-                          <option value="">+ add param…</option>
-                          {schemaProps.map((k) => (
-                            <option key={k} value={k}>{k}</option>
-                          ))}
-                        </select>
+                      {canEdit && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] text-amber-400 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                            >
+                              + add param…
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="start" className="max-h-56 overflow-y-auto border-white/[0.08] bg-slate-950 text-ink-primary">
+                            <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-ink-secondary/60">
+                              From tool schema
+                            </DropdownMenuLabel>
+                            <DropdownMenuSeparator className="bg-white/[0.08]" />
+                            {schemaProps.length === 0 ? (
+                              <div className="px-2 py-1.5 text-[11px] text-ink-secondary/60">
+                                Every schema param is already redacted
+                              </div>
+                            ) : (
+                              schemaProps.map((k: string) => (
+                                <DropdownMenuItem
+                                  key={k}
+                                  onClick={() => setRedact(targetTool, 'request', [...red.request, k])}
+                                  className="font-mono text-[11px] cursor-pointer"
+                                >
+                                  {k}
+                                </DropdownMenuItem>
+                              ))
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       )}
                     </div>
                   );
