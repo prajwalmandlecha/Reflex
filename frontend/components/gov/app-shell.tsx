@@ -84,21 +84,21 @@ type NavItem = {
 // behavior (Configure), and who runs the platform (Admin).
 const navGroups: { label: string; items: NavItem[] }[] = [
   {
-    label: 'Monitor',
-    items: [
-      { id: 'command', label: 'Command Center', icon: LayoutDashboard, allowedRoles: ['admin', 'operator'] },
-      { id: 'activity', label: 'Activity', icon: Activity, allowedRoles: ['admin', 'operator'] },
-      { id: 'performance', label: 'Performance & Latency', icon: Gauge, allowedRoles: ['admin', 'operator'] },
-      { id: 'audit', label: 'Audit Log', icon: FileClock, allowedRoles: ['admin', 'auditor'] },
-    ],
-  },
-  {
     label: 'Control',
     items: [
       { id: 'agents', label: 'Agents', icon: Bot, allowedRoles: ['admin', 'operator'] },
       { id: 'classes', label: 'Agent Classes', icon: Boxes, allowedRoles: ['admin', 'operator'] },
       { id: 'policies', label: 'Fleet Guardrails', icon: Shield, allowedRoles: ['admin', 'operator'] },
       { id: 'estop', label: 'Emergency Stop', icon: Octagon, allowedRoles: ['admin', 'operator'] },
+    ],
+  },
+  {
+    label: 'Monitor',
+    items: [
+      { id: 'command', label: 'Command Center', icon: LayoutDashboard, allowedRoles: ['admin', 'operator'] },
+      { id: 'activity', label: 'Activity', icon: Activity, allowedRoles: ['admin', 'operator'] },
+      { id: 'performance', label: 'Performance & Latency', icon: Gauge, allowedRoles: ['admin', 'operator'] },
+      { id: 'audit', label: 'Audit Log', icon: FileClock, allowedRoles: ['admin', 'auditor'] },
     ],
   },
   {

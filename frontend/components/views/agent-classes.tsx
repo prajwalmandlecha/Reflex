@@ -34,7 +34,7 @@ import {
 import type { AgentClass, AgentInstance, BankTool } from '@/lib/types';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { Plus, Ban, Wrench, DollarSign, Clock, Settings2, Search, X, CheckCircle2, Trash2, ChevronDown, Eye, Layers, History, Download, Upload, Code2, Shield } from 'lucide-react';
+import { Plus, Ban, Wrench, DollarSign, Clock, Settings2, Search, X, CheckCircle2, Trash2, ChevronDown, Eye, Layers, History, Download, Upload, Code2, Shield, EyeOff } from 'lucide-react';
 import { VersionTimelineDrawer } from '@/components/guardrails/version-timeline';
 import { ImportDialog } from '@/components/guardrails/import-dialog';
 import { RegoInspectDrawer } from '@/components/guardrails/rego-inspect-drawer';
@@ -396,6 +396,9 @@ function ClassForm({
   );
   const [toolSearch, setToolSearch] = useState('');
   const [toolFilter, setToolFilter] = useState<'all' | 'selected' | 'unselected'>('all');
+  // Param-level redaction authored HERE (the guardrail moment) — saved to the
+  // tools before the class PUT so the auto-snapshot captures it.
+  const [redactEdits, setRedactEdits] = useState<Record<string, { request: string[]; response: string[] }>>({});
   const [name, setName] = useState(classData?.name || '');
   const [description, setDescription] = useState(classData?.description || '');
 
@@ -443,6 +446,26 @@ function ClassForm({
   useEffect(() => {
     api.getAllTools().then(setTools).catch(() => {});
   }, []);
+
+
+  const redactFor = (toolName: string) => {
+    const edit = redactEdits[toolName];
+    if (edit) return edit;
+    const t = tools.find((x) => x.name === toolName);
+    return { request: t?.redact_request_keys || [], response: t?.redact_response_keys || [] };
+  };
+
+  const setRedact = (toolName: string, kind: 'request' | 'response', keys: string[]) => {
+    setRedactEdits((prev) => ({
+      ...prev,
+      [toolName]: { ...(prev[toolName] || redactFor(toolName)), [kind]: keys },
+    }));
+  };
+
+  const schemaPropsFor = (toolName: string): string[] =>
+    Object.keys(
+      ((tools.find((x) => x.name === toolName)?.input_schema as any)?.properties || {})
+    );
 
   const filteredTools = useMemo(() => {
     return tools.filter((t) => {
@@ -504,6 +527,23 @@ function ClassForm({
         default_caps: {},
         status: 'active',
       };
+
+      // Redaction first, so the class-save auto-snapshot captures it.
+      const toolIdByName = new Map(tools.map((t) => [t.name, t.id]));
+      for (const toolName of selectedTools) {
+        const edited = redactEdits[toolName];
+        if (!edited) continue;
+        const original = tools.find((t) => t.name === toolName);
+        const sameReq = JSON.stringify((original?.redact_request_keys || []).slice().sort()) === JSON.stringify(edited.request.slice().sort());
+        const sameResp = JSON.stringify((original?.redact_response_keys || []).slice().sort()) === JSON.stringify(edited.response.slice().sort());
+        if (sameReq && sameResp) continue;
+        const tid = toolIdByName.get(toolName);
+        if (tid === undefined) continue;
+        await api.updateTool(Number(tid), {
+          redact_request_keys: edited.request,
+          redact_response_keys: edited.response,
+        });
+      }
 
       if (classData) {
         await api.updateAgentClass(classData.id, payload as any);
@@ -738,6 +778,67 @@ function ClassForm({
           </div>
         )}
       </div>
+
+      {/* Param-level redaction — authored here, versioned with the class guardrail profile */}
+      {selectedTools.length > 0 && (
+        <div className="border border-white/[0.06] bg-white/[0.02] rounded-lg p-3.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <EyeOff className="h-3.5 w-3.5 text-amber-400" />
+              <span className="text-xs font-semibold text-ink-primary">Redaction</span>
+            </div>
+            <span className="text-[11px] text-ink-secondary/60">audit log + live stream only — the bank always receives real values</span>
+          </div>
+          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+            {selectedTools.map((toolName) => {
+              const red = redactFor(toolName);
+              const schemaProps = schemaPropsFor(toolName).filter((k) => !red.request.includes(k));
+              const t = tools.find((x) => x.name === toolName);
+              return (
+                <div key={toolName} className="rounded border border-white/[0.06] bg-slate-950/60 p-2.5 space-y-1.5">
+                  <div className="font-mono text-xs text-cyan-300 font-semibold">{toolName}</div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] text-ink-secondary w-14">redact:</span>
+                    {red.request.length === 0 && <span className="text-[11px] text-ink-secondary/50">none</span>}
+                    {red.request.map((k) => (
+                      <span key={k} className="inline-flex items-center gap-1 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] text-amber-400">
+                        {k}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => setRedact(toolName, 'request', red.request.filter((x) => x !== k))}
+                            className="text-amber-400/60 hover:text-amber-300"
+                            aria-label={`Remove ${k}`}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                    {canEdit && schemaProps.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) setRedact(toolName, 'request', [...red.request, e.target.value]);
+                        }}
+                        className="rounded border border-white/[0.1] bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary outline-none"
+                      >
+                        <option value="">+ add param…</option>
+                        {schemaProps.map((k) => (
+                          <option key={k} value={k}>{k}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-ink-secondary/70">
+            Changes are versioned with this class&apos;s guardrail profile — review history under History above.
+          </p>
+        </div>
+      )}
 
       {/* Visual Dynamic Tool Constraints Configurator */}
       <VisualConstraintEditor
