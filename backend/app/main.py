@@ -17,7 +17,6 @@ from app.routes import (
 from app.services.config_propagation import (
     cache_active_policies, cache_bank_connections, cache_tool_routing,
     cache_bank_connections_list, cache_prompt_routing, cache_resource_routing,
-    cache_sensitive_responses,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -59,7 +58,6 @@ async def lifespan(app: FastAPI):
         await cache_tool_routing()
         await cache_prompt_routing()
         await cache_resource_routing()
-        await cache_sensitive_responses()
         logger.info("Pre-populated Redis cache with active policies, connections, tool routing, prompt routing, and resource routing")
     except Exception as e:
         logger.warning("Failed to pre-populate Redis cache on startup: %s", e)

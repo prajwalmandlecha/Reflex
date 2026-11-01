@@ -305,7 +305,7 @@ async def cache_bank_connections():
     redis = get_redis()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, encrypted_creds, status, sensitive_response FROM bank_connections WHERE status = 'connected'"
+            "SELECT id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, encrypted_creds, status FROM bank_connections WHERE status = 'connected'"
         )
         mapping = {}
         for r in rows:
@@ -322,22 +322,8 @@ async def cache_bank_connections():
                 "downstream_auth": _build_downstream_auth(r["credential_type"], r["encrypted_creds"]),
                 # Whether this connection's response body is PII and must be
                 # suppressed (not just key-redacted) in audit/events.
-                "sensitive_response": bool(r["sensitive_response"]),
             }
         await redis.set("agp:connections", json.dumps(mapping))
-@_non_fatal_cache
-async def cache_sensitive_responses():
-    """Cache the per-connection sensitive_response flags in Redis for the gateway."""
-    pool = get_pool()
-    redis = get_redis()
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT id, sensitive_response FROM bank_connections WHERE sensitive_response = true"
-        )
-    flags = {r["id"]: True for r in rows}
-    await redis.set("agp:sensitive_responses", json.dumps(flags))
-
-
 @_non_fatal_cache
 async def cache_bank_connections_list():
     """Cache the full bank-connections list response for fast UI reads."""
@@ -353,7 +339,7 @@ async def cache_bank_connections_list():
             """
         )
         tools_rows = await conn.fetch(
-            "SELECT id, bank_connection_id, name, description, input_schema, exposed, sensitive_response FROM tools"
+            "SELECT id, bank_connection_id, name, description, input_schema, exposed FROM tools"
         )
         resources_rows = await conn.fetch(
             "SELECT id, bank_connection_id, uri, name, description, mime_type, exposed FROM resources"
@@ -370,7 +356,6 @@ async def cache_bank_connections_list():
             "description": t["description"] or "",
             "input_schema": json.loads(t["input_schema"]) if isinstance(t["input_schema"], str) else (t["input_schema"] or {}),
             "exposed": t["exposed"],
-            "sensitive_response": t["sensitive_response"],
         })
 
     resources_by_conn: dict[str, list[dict[str, Any]]] = {}
@@ -440,7 +425,6 @@ async def cache_tool_routing():
             resp_keys = json.loads(r["redact_response_keys"]) if isinstance(r["redact_response_keys"], str) else (r["redact_response_keys"] or [])
             mapping[r["name"]] = {
                 "connection_id": r["bank_connection_id"],
-                "sensitive": bool(r["sensitive_response"]),
                 "redact_request": req_keys,
                 "redact_response": resp_keys,
             }

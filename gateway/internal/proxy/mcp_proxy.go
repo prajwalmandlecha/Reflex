@@ -109,8 +109,6 @@ type MCPProxy struct {
 	// Redaction config: extra sensitive keys (admin-configured) merged with the
 	// built-in defaults, plus a per-connection "sensitive response" flag that
 	// suppresses persisting/broadcasting the response body entirely.
-	sensitiveRespMux   sync.RWMutex
-	sensitiveResponses map[string]bool // connection_id → suppress response body
 }
 
 // NewMCPProxy creates a governance-enforcing MCP proxy with the given
@@ -128,23 +126,22 @@ func NewMCPProxy(
 	logger *slog.Logger,
 ) *MCPProxy {
 	return &MCPProxy{
-		targets:            targets,
-		openAPITargets:     make(map[string]*OpenAPISpecTarget),
-		connAuth:           make(map[string]*downstreamAuth),
-		toolRouting:        make(map[string]toolRouteEntry),
-		promptRouting:      make(map[string]string),
-		resourceRouting:    make(map[string]string),
-		ks:                 ks,
-		policyEngine:       policyEngine,
-		spendLimiter:       spendLimiter,
-		constraintCheck:    constraintCheck,
-		configCache:        configCache,
-		auditor:            auditor,
-		jwtMgr:             jwtMgr,
-		rdb:                rdb,
-		logger:             logger,
-		client:             &http.Client{Timeout: 15 * time.Second},
-		sensitiveResponses: make(map[string]bool),
+		targets:         targets,
+		openAPITargets:  make(map[string]*OpenAPISpecTarget),
+		connAuth:        make(map[string]*downstreamAuth),
+		toolRouting:     make(map[string]toolRouteEntry),
+		promptRouting:   make(map[string]string),
+		resourceRouting: make(map[string]string),
+		ks:              ks,
+		policyEngine:    policyEngine,
+		spendLimiter:    spendLimiter,
+		constraintCheck: constraintCheck,
+		configCache:     configCache,
+		auditor:         auditor,
+		jwtMgr:          jwtMgr,
+		rdb:             rdb,
+		logger:          logger,
+		client:          &http.Client{Timeout: 15 * time.Second},
 	}
 }
 
@@ -262,28 +259,6 @@ func (p *MCPProxy) authForConnection(connectionID string) *downstreamAuth {
 	return p.connAuth[connectionID]
 }
 
-// per-connection "sensitive response" flags from Redis. Called at startup and
-// on config:updates. A flagged connection's response body is suppressed from
-// the audit log and event stream entirely. Global extra redaction keys were
-// removed — redaction is now the built-in defaults plus per-tool key lists
-// (agp:tool_routing), so there is nothing left to load for key sets here.
-func (p *MCPProxy) LoadSensitiveResponses(ctx context.Context) {
-	if p.rdb == nil {
-		return
-	}
-
-	// Sensitive-response flags: agp:sensitive_responses → {"conn_id": true, ...}
-	if raw, err := p.rdb.Get(ctx, "agp:sensitive_responses").Result(); err == nil && raw != "" {
-		var flags map[string]bool
-		if json.Unmarshal([]byte(raw), &flags) == nil {
-			p.sensitiveRespMux.Lock()
-			p.sensitiveResponses = flags
-			p.sensitiveRespMux.Unlock()
-			p.logger.Info("loaded sensitive-response flags", "count", len(flags))
-		}
-	}
-}
-
 // sensitiveKeys returns the built-in sensitive key set used for redaction.
 // Per-tool extras arrive via requestRedactKeys/responseRedactKeys.
 func (p *MCPProxy) sensitiveKeys() map[string]bool {
@@ -294,26 +269,11 @@ func (p *MCPProxy) sensitiveKeys() map[string]bool {
 	return merged
 }
 
-// isSensitiveResponse reports whether a connection's response body should be
-// suppressed entirely (Layer 3) rather than key-redacted.
-func (p *MCPProxy) isSensitiveResponse(connectionID string) bool {
-	if connectionID == "" {
-		return false
-	}
-	p.sensitiveRespMux.RLock()
-	defer p.sensitiveRespMux.RUnlock()
-	return p.sensitiveResponses[connectionID]
-}
-
-// redactForStorage applies the full redaction policy to a value destined for
-// the audit log or event stream. If the tool (or its owning connection) is
-// flagged sensitive, the response body is replaced with a summary stub;
-// otherwise it is recursively key-redacted with the global keys UNION the
-// tool's per-param redact_response keys.
+// redactForStorage applies the redaction policy to a value destined for the
+// audit log or event stream: global sensitive keys UNION the tool's per-param
+// redact_response keys, matched recursively at any depth. Whole-body
+// suppression was removed — redaction is param-level only.
 func (p *MCPProxy) redactForStorage(connectionID, toolName string, v any) any {
-	if p.isToolSensitive(toolName) || p.isSensitiveResponse(connectionID) {
-		return map[string]any{"redacted": true, "reason": "sensitive response suppressed"}
-	}
 	return redactValue(v, p.responseRedactKeys(toolName))
 }
 
@@ -401,12 +361,11 @@ func (p *MCPProxy) rangeTargets(fn func(svcName, targetBaseURL string)) {
 // to the correct downstream and to decide per-tool response redaction.
 type toolRouteEntry struct {
 	ConnectionID   string   `json:"connection_id"`
-	Sensitive      bool     `json:"sensitive"`
 	RedactRequest  []string `json:"redact_request,omitempty"`  // keys scrubbed from logged/streamed request params
 	RedactResponse []string `json:"redact_response,omitempty"` // keys scrubbed from logged/streamed response bodies
 }
 
-// LoadToolRouting reads the tool_name → {connection_id, sensitive} mapping from
+// LoadToolRouting reads the tool_name → {connection_id, redact_keys} mapping from
 // Redis. This enables the gateway to route /mcp requests to the correct
 // downstream based on the tool name in tools/call, without requiring a
 // service-specific URL, and to apply per-tool response redaction.
@@ -443,20 +402,6 @@ func (p *MCPProxy) resolveServiceForTool(toolName string) string {
 		return e.ConnectionID
 	}
 	return ""
-}
-
-// isToolSensitive reports whether a specific tool's response body should be
-// suppressed entirely (per-tool Layer 3) rather than key-redacted.
-func (p *MCPProxy) isToolSensitive(toolName string) bool {
-	if toolName == "" {
-		return false
-	}
-	p.toolRoutingMux.RLock()
-	defer p.toolRoutingMux.RUnlock()
-	if e, ok := p.toolRouting[toolName]; ok {
-		return e.Sensitive
-	}
-	return false
 }
 
 // LoadPromptRouting reads the prompt_name → connection_id mapping from Redis.

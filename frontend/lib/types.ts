@@ -62,7 +62,6 @@ export type BankConnection = {
   prompts?: BankPrompt[];
   authType?: string;
   credential_type?: string;
-  sensitive_response?: boolean;
   lastSync?: string;
 };
 
@@ -73,7 +72,6 @@ export type BankTool = {
   path?: string;
   description: string;
   exposed: boolean;
-  sensitive_response?: boolean;
   // Param-level redaction: keys scrubbed from logged/streamed request params
   // and response bodies (audit + live events only — never the bank call).
   redact_request_keys?: string[];

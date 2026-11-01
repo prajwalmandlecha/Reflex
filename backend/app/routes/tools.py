@@ -43,7 +43,6 @@ async def list_tools(bank_connection_id: str | None = None, _user: dict = Depend
             input_schema=schema,
             underlying_ops=ops,
             exposed=r["exposed"],
-            sensitive_response=r["sensitive_response"],
             redact_request_keys=req_keys,
             redact_response_keys=resp_keys,
             created_at=r["created_at"],
@@ -62,19 +61,18 @@ async def update_tool(tool_id: int, tool_update: ToolUpdate, _user: dict = Depen
         name = tool_update.name if tool_update.name is not None else row["name"]
         description = tool_update.description if tool_update.description is not None else row["description"]
         exposed = tool_update.exposed if tool_update.exposed is not None else row["exposed"]
-        sensitive_response = tool_update.sensitive_response if tool_update.sensitive_response is not None else row["sensitive_response"]
         req_keys = json.dumps(_key_list(tool_update.redact_request_keys if tool_update.redact_request_keys is not None else row["redact_request_keys"]))
         resp_keys = json.dumps(_key_list(tool_update.redact_response_keys if tool_update.redact_response_keys is not None else row["redact_response_keys"]))
 
         updated = await conn.fetchrow(
             """
             UPDATE tools
-            SET name = $1, description = $2, exposed = $3, sensitive_response = $4,
-                redact_request_keys = $5::jsonb, redact_response_keys = $6::jsonb
-            WHERE id = $7
+            SET name = $1, description = $2, exposed = $3,
+                redact_request_keys = $4::jsonb, redact_response_keys = $5::jsonb
+            WHERE id = $6
             RETURNING *
             """,
-            name, description, exposed, sensitive_response, req_keys, resp_keys, tool_id,
+            name, description, exposed, req_keys, resp_keys, tool_id,
         )
 
     schema = json.loads(updated["input_schema"]) if isinstance(updated["input_schema"], str) else (updated["input_schema"] or {})

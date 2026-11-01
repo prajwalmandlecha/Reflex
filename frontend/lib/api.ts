@@ -282,7 +282,6 @@ export const api = {
       credential_type: string;
       credentials: string;
       status: string;
-      sensitive_response: boolean;
     }>,
   ): Promise<BankConnection> {
     return request<BankConnection>(`/api/v1/connections/${id}`, {
@@ -308,7 +307,6 @@ export const api = {
     name?: string,
     credentialType?: string,
     credentials?: string,
-    sensitiveResponse?: boolean,
   ): Promise<{ tool_count: number }> {
     return request<{ tool_count: number }>(
       `/api/v1/connections/${connectionId}/openapi`,
@@ -320,7 +318,6 @@ export const api = {
           name,
           credential_type: credentialType,
           credentials,
-          sensitive_response: sensitiveResponse,
         }),
       },
     );

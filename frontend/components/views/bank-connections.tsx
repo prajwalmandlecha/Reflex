@@ -43,7 +43,7 @@ import type { BankConnection, BankTool } from '@/lib/types';
 import { formatRelative } from '@/lib/format';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { Plus, Check, RefreshCw, Server, AlertCircle, FileUp, Link2, Plug, Loader2, Trash2, EyeOff, Pencil, ShieldAlert } from 'lucide-react';
+import { Plus, Check, RefreshCw, Server, AlertCircle, FileUp, Link2, Plug, Loader2, Trash2, Pencil } from 'lucide-react';
 
 const sourceTypeLabel: Record<string, string> = {
   native_mcp: 'Native MCP',
@@ -178,12 +178,6 @@ export function BankConnectionsView({
                     <div className="text-xs text-ink-secondary">
                       Exposed MCP Tools ({conn.tools?.filter((t) => t.exposed).length} / {conn.tools?.length})
                     </div>
-                    {conn.tools?.some((t) => t.sensitive_response) && (
-                      <div className="flex items-center gap-1 font-mono text-[11px] text-amber-400">
-                        <ShieldAlert className="h-3 w-3" />
-                        {conn.tools?.filter((t) => t.sensitive_response).length} redacted
-                      </div>
-                    )}
                   </div>
                   <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                     <TooltipProvider delayDuration={200}>
@@ -363,7 +357,6 @@ function EditConnectionForm({
   const [error, setError] = useState('');
   const [authType, setAuthType] = useState(conn.authType || 'none');
   const [token, setToken] = useState('');
-  const [sensitiveResponse, setSensitiveResponse] = useState(!!conn.sensitive_response);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -373,7 +366,6 @@ function EditConnectionForm({
       await api.updateBankConnection(conn.id, {
         credential_type: authType,
         credentials: authType !== 'none' && token ? token : undefined,
-        sensitive_response: sensitiveResponse,
       });
       onComplete();
     } catch (err: any) {
@@ -432,25 +424,6 @@ function EditConnectionForm({
             />
           </div>
         )}
-      </div>
-
-      <div className="flex items-start gap-3 rounded border border-white/[0.06] bg-white/[0.02] p-3">
-        <Switch
-          checked={sensitiveResponse}
-          onCheckedChange={setSensitiveResponse}
-          className="mt-0.5 data-[state=checked]:bg-amber-500"
-        />
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-1.5">
-            <EyeOff className="h-3.5 w-3.5 text-amber-400" />
-            <span className="font-mono text-xs text-ink-primary font-medium">Suppress response body</span>
-          </div>
-          <p className="font-sans text-[11px] text-ink-secondary leading-relaxed">
-            Redact the entire response body from audit logs and live event stream for all tools
-            on this connection. Use for tools that return full customer records or PII that
-            field-level redaction can&apos;t catch.
-          </p>
-        </div>
       </div>
 
       <div className="flex justify-end gap-2 pt-3">
@@ -564,7 +537,6 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
   const [sourceType, setSourceType] = useState<'native_mcp' | 'openapi'>('native_mcp');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [sensitiveResponse, setSensitiveResponse] = useState(false);
 
   // Native MCP Form Fields
   const [mcpName, setMcpName] = useState('');
@@ -600,7 +572,6 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
         mcpUrl: mcpUrl.trim(),
         credential_type: mcpAuthType,
         credentials: mcpAuthType !== 'none' && mcpToken ? mcpToken : undefined,
-        sensitive_response: sensitiveResponse,
       } as any);
       onComplete();
     } catch (err: any) {
@@ -652,7 +623,6 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
         apiName || undefined,
         apiAuthType,
         apiAuthType !== 'none' && apiToken ? apiToken : undefined,
-        sensitiveResponse,
       );
       onComplete();
     } catch (err: any) {
@@ -767,25 +737,6 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
             )}
           </div>
 
-          <div className="flex items-start gap-3 rounded border border-white/[0.06] bg-white/[0.02] p-3">
-            <Switch
-              checked={sensitiveResponse}
-              onCheckedChange={setSensitiveResponse}
-              className="mt-0.5 data-[state=checked]:bg-amber-500"
-            />
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-1.5">
-                <EyeOff className="h-3.5 w-3.5 text-amber-400" />
-                <span className="font-mono text-xs text-ink-primary font-medium">Suppress response body</span>
-              </div>
-              <p className="font-sans text-[11px] text-ink-secondary leading-relaxed">
-                Redact the entire response body from audit logs and live event stream for all tools
-                on this connection. Use for tools that return full customer records or PII that
-                field-level redaction can&apos;t catch.
-              </p>
-            </div>
-          </div>
-
           <div className="flex justify-end pt-3">
             <Button
               type="submit"
@@ -896,25 +847,6 @@ function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
                 className="border-white/[0.06] bg-white/5 font-mono text-xs"
               />
             )}
-          </div>
-
-          <div className="flex items-start gap-3 rounded border border-white/[0.06] bg-white/[0.02] p-3">
-            <Switch
-              checked={sensitiveResponse}
-              onCheckedChange={setSensitiveResponse}
-              className="mt-0.5 data-[state=checked]:bg-amber-500"
-            />
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-1.5">
-                <EyeOff className="h-3.5 w-3.5 text-amber-400" />
-                <span className="font-mono text-xs text-ink-primary font-medium">Suppress response body</span>
-              </div>
-              <p className="font-sans text-[11px] text-ink-secondary leading-relaxed">
-                Redact the entire response body from audit logs and live event stream for all tools
-                on this connection. Use for tools that return full customer records or PII that
-                field-level redaction can&apos;t catch.
-              </p>
-            </div>
           </div>
 
           <div className="flex justify-end pt-3">

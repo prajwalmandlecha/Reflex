@@ -637,9 +637,10 @@ function AgentDetail({
         </div>
       )}
 
-      {/* Single-column body */}
-      <div className="space-y-4 p-6 overflow-y-auto max-h-[70vh]">
-      {/* Connection Info & Snippets */}
+      {/* Two-column body: configure left, operate right */}
+      <div className="grid grid-cols-1 gap-5 p-6 overflow-y-auto max-h-[75vh] lg:grid-cols-[1.2fr_1fr]">
+      {/* LEFT: connection snippets + tool governance */}
+      <div className="space-y-4 min-w-0">
       <AgentConnectionSnippet
         agent={agent}
         cls={cls}
@@ -784,112 +785,113 @@ function AgentDetail({
           )}
         </div>
       </div>
-
-      {/* Recent actions */}
-      <div className="border-b border-white/5 pb-4">
-        <div className="mb-2 flex items-center gap-2">
-          <Clock className="h-3.5 w-3.5 text-ink-secondary" />
-          <span className="text-xs text-ink-secondary">
-            Recent Actions
-          </span>
-        </div>
-        {agentActivity.length === 0 ? (
-          <p className="text-xs text-ink-secondary">
-            No recent activity for this instance.
-          </p>
-        ) : (
-          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-            {agentActivity.map((evt) => (
-              <div key={evt.id} className="flex items-center gap-2">
-                <span
-                  className={cn(
-                    'inline-block h-1.5 w-1.5 shrink-0 rounded-full',
-                    evt.decision === 'allow' ? 'bg-emerald-400' : 'bg-rose-500'
-                  )}
-                />
-                <span className="text-xs text-ink-secondary">
-                  {formatTimestamp(evt.timestamp)}
-                </span>
-                <span className="flex-1 truncate font-mono text-xs text-ink-primary font-medium">
-                  {evt.action}
-                </span>
-                <span
-                  className={cn(
-                    'font-mono text-[11px] uppercase font-semibold',
-                    evt.decision === 'allow' ? 'text-emerald-400' : 'text-rose-400'
-                  )}
-                >
-                  {evt.decision}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
-      {/* Instance Lifecycle controls — pinned to the bottom of the dialog
-          body so revoke/delete stay reachable no matter how much activity
-          precedes them. Backdrop blur is legitimate here: true overlay. */}
-      <div className="sticky bottom-0 -mx-6 mt-2 space-y-2 border-t border-white/[0.08] bg-surface-solid/95 px-6 py-3 backdrop-blur-sm">
-        {agent.status !== 'killed' && agent.status !== 'revoked' ? (
-          canRevoke && (
-            <Button
-              variant="outline"
-              onClick={onRevoke}
-              className="w-full border-amber-500/30 text-amber-400 hover:bg-amber-500/10 font-mono text-xs cursor-pointer"
-            >
-              <Ban className="mr-2 h-4 w-4" />
-              Revoke this instance
-            </Button>
-          )
-        ) : (
-          canRevive && (
-            <Button
-              onClick={onRevive}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-bold cursor-pointer flex items-center justify-center gap-2 py-2.5 shadow-[0_0_15px_-3px_rgba(52,211,153,0.4)]"
-            >
-              <Play className="h-4 w-4" />
-              Start / Reactivate Instance
-            </Button>
-          )
-        )}
-
-        {onDelete && (
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
+      {/* RIGHT: lifecycle controls beside the config, then activity */}
+      <div className="space-y-4 min-w-0">
+        {/* Lifecycle — top of the operate column, always visible */}
+        <div className="space-y-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+          <h3 className="text-[13px] font-medium text-ink-primary">Lifecycle</h3>
+          {agent.status !== 'killed' && agent.status !== 'revoked' ? (
+            canRevoke && (
               <Button
                 variant="outline"
-                className="w-full border-rose-500/30 text-rose-400 hover:bg-rose-500/10 font-mono text-xs cursor-pointer"
+                onClick={onRevoke}
+                className="w-full border-amber-500/30 text-amber-400 hover:bg-amber-500/10 text-xs cursor-pointer"
               >
-                <Trash2 className="mr-2 h-4 w-4" />
-                Delete Agent Instance
+                <Ban className="mr-2 h-4 w-4" />
+                Revoke this instance
               </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
-              <AlertDialogHeader>
-                <AlertDialogTitle className="font-mono text-sm text-rose-400">
-                  Delete Agent Instance '{agent.id}'?
-                </AlertDialogTitle>
-                <AlertDialogDescription className="font-sans text-xs text-ink-secondary">
-                  This will permanently delete this agent instance record. All active sessions and spend tracking keys for this instance will be removed.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel className="border-white/[0.06] bg-transparent text-ink-secondary font-mono text-xs">
-                  Cancel
-                </AlertDialogCancel>
-                <AlertDialogAction
-                  onClick={onDelete}
-                  className="bg-rose-600 text-white hover:bg-rose-500 font-mono text-xs"
+            )
+          ) : (
+            canRevive && (
+              <Button
+                onClick={onRevive}
+                className="w-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-2 py-2.5"
+              >
+                <Play className="h-4 w-4" />
+                Start / Reactivate Instance
+              </Button>
+            )
+          )}
+
+          {onDelete && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="outline"
+                  className="w-full border-rose-500/30 text-rose-400 hover:bg-rose-500/10 text-xs cursor-pointer"
                 >
-                  Delete Instance
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete Agent Instance
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
+                <AlertDialogHeader>
+                  <AlertDialogTitle className="text-sm text-rose-400">
+                    Delete Agent Instance '{agent.id}'?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription className="font-sans text-xs text-ink-secondary">
+                    This will permanently delete this agent instance record. All active sessions and spend tracking keys for this instance will be removed.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel className="border-white/[0.06] bg-transparent text-ink-secondary text-xs">
+                    Cancel
+                  </AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={onDelete}
+                    className="bg-rose-600 text-white hover:bg-rose-500 text-xs"
+                  >
+                    Delete Instance
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
+        </div>
+
+        {/* Recent actions — own card under the lifecycle controls */}
+        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+          <div className="mb-2 flex items-center gap-2">
+            <Clock className="h-3.5 w-3.5 text-ink-secondary" />
+            <span className="text-xs text-ink-secondary">Recent actions</span>
+          </div>
+          {agentActivity.length === 0 ? (
+            <p className="text-xs text-ink-secondary">
+              No recent activity for this instance.
+            </p>
+          ) : (
+            <div className="space-y-1.5 max-h-[42vh] overflow-y-auto pr-1">
+              {agentActivity.map((evt) => (
+                <div key={evt.id} className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      'inline-block h-1.5 w-1.5 shrink-0 rounded-full',
+                      evt.decision === 'allow' ? 'bg-emerald-400' : 'bg-rose-500'
+                    )}
+                  />
+                  <span className="text-xs text-ink-secondary">
+                    {formatTimestamp(evt.timestamp)}
+                  </span>
+                  <span className="flex-1 truncate font-mono text-xs text-ink-primary font-medium">
+                    {evt.action}
+                  </span>
+                  <span
+                    className={cn(
+                      'font-mono text-[11px] uppercase font-semibold',
+                      evt.decision === 'allow' ? 'text-emerald-400' : 'text-rose-400'
+                    )}
+                  >
+                    {evt.decision}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
-      </div>{/* end single-column body */}
+      </div>
     </div>
   );
 }
@@ -1115,7 +1117,7 @@ function renderHighlightedJson(jsonStr: string) {
 function AgentConnectionGuideModal({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl border-white/[0.06] bg-slate-950 text-white">
+      <DialogContent className="max-w-5xl border-white/[0.06] bg-slate-950 text-white">
         <DialogHeader>
           <DialogTitle className="font-mono text-sm text-ink-primary flex items-center gap-2">
             <Terminal className="h-4 w-4 text-cyan-400" />

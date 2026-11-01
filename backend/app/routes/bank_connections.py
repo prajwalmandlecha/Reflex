@@ -7,7 +7,7 @@ from app.crypto import encrypt
 from app.database import get_pool
 from app.models.bank_connection import BankConnectionCreate, BankConnectionResponse, BankConnectionUpdate
 from app.redis_client import get_redis
-from app.services.config_propagation import cache_bank_connections, cache_bank_connections_list, cache_tool_routing, cache_prompt_routing, cache_resource_routing, cache_sensitive_responses, publish_config_update
+from app.services.config_propagation import cache_bank_connections, cache_bank_connections_list, cache_tool_routing, cache_prompt_routing, cache_resource_routing, publish_config_update
 from app.services.mcp_discovery import fetch_mcp_tools, fetch_mcp_resources, fetch_mcp_prompts
 from app.services.openapi_ingestion import parse_openapi_spec
 from app.slugify import slugify
