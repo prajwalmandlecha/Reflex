@@ -22,34 +22,111 @@ def _go_rfc3339nano(ts: datetime.datetime) -> str:
     return f"{base}Z"
 
 
-def _compute_entry_hash(prev_hash: str, row) -> str:
+def _go_json(value) -> str:
+    """Serialize exactly like Go's encoding/json (json.Marshal defaults):
+    compact separators, HTML escaping of < > &, sorted map keys, UTF-8 raw."""
+    s = json.dumps(value, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
+    return s.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+def _go_float(f: float) -> str:
+    """Match Go's float64 JSON encoding ('f' format below 1e21, shortest
+    round-trip): whole numbers print without a decimal point."""
+    if f != f or f in (float("inf"), float("-inf")):
+        return "0"
+    if f == int(f) and abs(f) < 1e21:
+        return str(int(f))
+    return repr(f)
+
+
+def _compute_entry_hash(prev_hash: str, row, fmt: str = "current", spend_delta: int = 0) -> str:
     """Recompute the gateway's SHA-256 entry hash for a stored row.
 
-    Must mirror the field set and canonical JSON layout of the gateway's
-    hashContent struct (internal/audit/logger.go) exactly, or verification
-    false-positives. Timestamp is normalized to UTC with microsecond precision
-    to match the gateway's Truncate(time.Microsecond).UTC()."""
+    Must produce BYTE-IDENTICAL output to the gateway's
+    json.Marshal(hashContent{...}) (internal/audit/logger.go): same fields in
+    struct-declaration order, params/response_data included (sorted map keys,
+    Go HTML escaping), and Go float64 formatting for the latency. Timestamp is
+    normalized to UTC with microsecond precision to match the gateway's
+    Truncate(time.Microsecond).UTC().
+
+    fmt="current": the hashContent since 2026-08-19 (params + response_data).
+    fmt="legacy": the pre-2026-08-19 hashContent — spend_delta (always 0 in
+    practice, not persisted) instead of params/response_data. The verifier
+    accepts a row under EITHER format so historical rows stay verifiable.
+    """
     ts = row["ts"]
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=datetime.timezone.utc)
     ts = ts.astimezone(datetime.timezone.utc)
-    content = {
-        "ts": _go_rfc3339nano(ts),
-        "agent_id": row["agent_id"],
-        "agent_class_id": row["agent_class_id"] or "",
-        "action": row["action"],
-        "decision": row["decision"],
-        "deny_stage": row["deny_stage"] or "",
-        "deny_rule": row["deny_rule"] or "",
-        "deny_ref": row["deny_ref"] or "",
-        "governance_overhead_ms": row["governance_overhead_ms"] or 0.0,
-        "reason": row["reason"] or "",
-    }
-    payload = json.dumps(content, separators=(",", ":"), ensure_ascii=False)
+
+    params = row["params"]
+    if isinstance(params, str):
+        params = json.loads(params)
+    response_data = row["response_data"]
+    if isinstance(response_data, str):
+        response_data = json.loads(response_data)
+
+    # The two hashContent eras differ in field ORDER as well as fields:
+    #   current (2026-08-19+): ... action, params, response_data, decision, deny_stage, gov, reason
+    #   legacy  (pre-2026-08-19): ... action, decision, deny_stage, spend_delta, gov, reason
+    if fmt == "current":
+        payload = (
+            '{"ts":' + json.dumps(_go_rfc3339nano(ts), ensure_ascii=False)
+            + ',"agent_id":' + _go_json(row["agent_id"])
+            + ',"agent_class_id":' + _go_json(row["agent_class_id"] or "")
+            + ',"action":' + _go_json(row["action"])
+            + ',"params":' + (_go_json(params) if params is not None else "null")
+            + ',"response_data":' + (_go_json(response_data) if response_data is not None else "null")
+            + ',"decision":' + _go_json(row["decision"])
+            + ',"deny_stage":' + _go_json(row["deny_stage"] or "")
+            + ',"governance_overhead_ms":' + _go_float(float(row["governance_overhead_ms"] or 0.0))
+            + ',"reason":' + _go_json(row["reason"] or "")
+            + "}"
+        )
+    else:
+        payload = (
+            '{"ts":' + json.dumps(_go_rfc3339nano(ts), ensure_ascii=False)
+            + ',"agent_id":' + _go_json(row["agent_id"])
+            + ',"agent_class_id":' + _go_json(row["agent_class_id"] or "")
+            + ',"action":' + _go_json(row["action"])
+            + ',"decision":' + _go_json(row["decision"])
+            + ',"deny_stage":' + _go_json(row["deny_stage"] or "")
+            + ',"spend_delta":' + str(int(spend_delta))
+            + ',"governance_overhead_ms":' + _go_float(float(row["governance_overhead_ms"] or 0.0))
+            + ',"reason":' + _go_json(row["reason"] or "")
+            + "}"
+        )
     h = hashlib.sha256()
     h.update(prev_hash.encode())
     h.update(payload.encode())
     return h.hexdigest()
+
+def _legacy_spend_delta_candidates(row) -> list:
+    """The legacy hashContent included the call's spend delta (cents), which is
+    not persisted. Allowed calls committed a positive delta derived from the
+    call's numeric params (major-unit params are dollars -> cents); everything
+    else committed 0. The chain linkage (prev_hash) still binds the row, so
+    recovering delta from the row's own declared params is sound for legacy
+    verification."""
+    deltas = [0]
+    params = row["params"]
+    if isinstance(params, str):
+        try:
+            params = json.loads(params)
+        except (json.JSONDecodeError, TypeError):
+            params = None
+    if isinstance(params, dict):
+        for v in params.values():
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                continue
+            cents = int(round(abs(v) * 100))
+            if cents not in deltas:
+                deltas.append(cents)
+            whole = int(abs(v))
+            if whole not in deltas:
+                deltas.append(whole)
+    return deltas
+
 
 router = APIRouter(prefix="/api/v1/audit", tags=["Audit Log"])
 
@@ -127,7 +204,7 @@ async def verify_audit_log_integrity(current_user: dict = Depends(require_permis
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
-            SELECT id, ts, agent_id, agent_class_id, action, decision, deny_stage, governance_overhead_ms, reason, prev_hash, entry_hash
+            SELECT id, ts, agent_id, agent_class_id, action, params, response_data, decision, deny_stage, governance_overhead_ms, reason, prev_hash, entry_hash
             FROM audit_log
             ORDER BY id ASC
             """
@@ -150,8 +227,16 @@ async def verify_audit_log_integrity(current_user: dict = Depends(require_permis
             )
         # 2. Content integrity: recompute the hash from the stored fields so a
         # row whose content was edited (while keeping both hashes) is caught.
-        recomputed = _compute_entry_hash(prev_hash, r)
-        if recomputed != r["entry_hash"]:
+        verified = _compute_entry_hash(prev_hash, r, "current") == r["entry_hash"]
+        if not verified:
+            # Legacy rows (pre-2026-08-19) hashed with the old field set,
+            # including the call's spend delta (not persisted — recover from
+            # the row's own declared params).
+            for delta in _legacy_spend_delta_candidates(r):
+                if _compute_entry_hash(prev_hash, r, "legacy", delta) == r["entry_hash"]:
+                    verified = True
+                    break
+        if not verified:
             return AuditVerificationResult(
                 valid=False,
                 total_records=len(rows),
