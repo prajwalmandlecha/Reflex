@@ -100,11 +100,8 @@ export function LoginView() {
               <Zap className="h-5 w-5 text-white fill-white" />
             </div>
             <div className="text-left">
-              <div className="font-bold text-lg text-white tracking-[0.08em] leading-none flex items-center gap-2">
+              <div className="font-bold text-lg text-white tracking-[0.08em] leading-none">
                 REFLEX
-                <span className="px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-[10px] font-semibold uppercase tracking-wide">
-                  LIVE
-                </span>
               </div>
               <div className="text-[11px] text-ink-secondary mt-1">
                 AI Governance Control Plane
@@ -263,10 +260,6 @@ export function LoginView() {
           </div>
         </div>
 
-        {/* Footer info */}
-        <div className="text-center text-xs text-ink-secondary/70 space-y-1">
-          <div>Reflex Governance Gateway · Active Protection Active</div>
-        </div>
       </div>
     </div>
   );
