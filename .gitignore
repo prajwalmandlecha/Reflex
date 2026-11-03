@@ -30,3 +30,4 @@ tmp/
 # Secrets & minted credentials — never commit
 .env
 scripts/agent_tokens.json
+.zcode/

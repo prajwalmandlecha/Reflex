@@ -79,23 +79,28 @@ async def create_agent_class(cls: AgentClassCreate, current_user: dict = Depends
     class_id = cls.id or slugify(cls.name, fallback="class")
     pool = get_pool()
     async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            INSERT INTO agent_classes (id, name, description, default_allowed_tools, default_constraints, default_caps, status)
-            VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)
-            ON CONFLICT (id) DO UPDATE SET
-                name = EXCLUDED.name,
-                description = EXCLUDED.description,
-                default_allowed_tools = EXCLUDED.default_allowed_tools,
-                default_constraints = EXCLUDED.default_constraints,
-                default_caps = EXCLUDED.default_caps,
-                status = EXCLUDED.status,
-                updated_at = NOW()
-            RETURNING id, name, description, default_allowed_tools, default_constraints, default_caps, status, created_at, updated_at
-            """,
-            class_id, cls.name, cls.description, cls.default_allowed_tools,
-            json.dumps(cls.default_constraints), json.dumps(cls.default_caps), cls.status,
-        )
+        try:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO agent_classes (id, name, description, default_allowed_tools, default_constraints, default_caps, status)
+                VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)
+                ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    description = EXCLUDED.description,
+                    default_allowed_tools = EXCLUDED.default_allowed_tools,
+                    default_constraints = EXCLUDED.default_constraints,
+                    default_caps = EXCLUDED.default_caps,
+                    status = EXCLUDED.status,
+                    updated_at = NOW()
+                RETURNING id, name, description, default_allowed_tools, default_constraints, default_caps, status, created_at, updated_at
+                """,
+                class_id, cls.name, cls.description, cls.default_allowed_tools,
+                json.dumps(cls.default_constraints), json.dumps(cls.default_caps), cls.status,
+            )
+        except Exception as e:
+            if "idx_agent_classes_name" in str(e) or "duplicate key" in str(e):
+                raise HTTPException(status_code=409, detail=f"Agent class name '{cls.name}' already exists")
+            raise
 
     await cache_agent_class(class_id)
     await publish_config_update("class", class_id)
