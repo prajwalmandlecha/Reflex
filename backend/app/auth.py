@@ -292,8 +292,12 @@ async def log_system_action(
         pool = get_pool()
         async with pool.acquire() as conn:
             async with conn.transaction():
+                # Advisory lock: FOR UPDATE on the tail row does NOT serialize
+                # inserts — two concurrent appends both chain from the same
+                # prev and fork the chain. The lock does.
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('user_audit_log_chain'))")
                 prev = await conn.fetchval(
-                    "SELECT entry_hash FROM user_audit_log ORDER BY id DESC LIMIT 1 FOR UPDATE"
+                    "SELECT entry_hash FROM user_audit_log ORDER BY id DESC LIMIT 1"
                 )
                 prev_hash = prev or ""
                 h = hashlib.sha256()

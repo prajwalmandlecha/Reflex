@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef } from 'react';
+import yaml from 'js-yaml';
 import dynamic from 'next/dynamic';
 import { cn } from '@/lib/utils';
 import { Panel } from '@/components/gov/panel';
@@ -340,9 +341,9 @@ export function PoliciesView({
             '  action: ${2:bk-transfer}',
             '  effect: deny',
             '  conditions:',
-            '    - field: ${3:amount_cents}',
+            '    - field: ${3:amount}',
             '      operator: ${4:gt}',
-            '      value: ${5:100000}',
+            '      value: ${5:500}',
           ].join('\n'),
           insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
           documentation: 'Insert a new OPA deny rule with conditions',
@@ -358,8 +359,8 @@ export function PoliciesView({
             '    max_calls: ${2:30}',
             '    window_seconds: ${3:60}',
             '  params:',
-            '    ${4:amount_cents}:',
-            '      max: ${5:100000}',
+            '    ${4:amount}:',
+            '      max: ${5:500}',
             '      daily_cents: ${6:5000000}',
           ].join('\n'),
           insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
@@ -374,6 +375,30 @@ export function PoliciesView({
 
   // Helper to insert snippet at current cursor or end
   const insertSnippet = (snippet: string) => {
+    // Structured insert: parse the current YAML, merge the snippet object into
+    // the right section, re-serialize. Caret-position text injection shreds
+    // the document whenever the cursor sits inside another block.
+    try {
+      const doc = yaml.load(yamlContent) as Record<string, any> | null;
+      if (doc && typeof doc === 'object') {
+        const parsedSnippet = yaml.load(snippet) as any;
+        if (Array.isArray(parsedSnippet)) {
+          // rule list item → append to rules
+          doc.rules = [...(doc.rules || []), ...parsedSnippet];
+        } else if (parsedSnippet && typeof parsedSnippet === 'object') {
+          // limits-style fragment → deep-merge per tool key
+          for (const [tool, cfg] of Object.entries(parsedSnippet)) {
+            const existing = (doc.limits || {})[tool] || {};
+            doc.limits = { ...(doc.limits || {}), [tool]: { ...existing, ...(cfg as object) } };
+          }
+        }
+        setYamlContent(yaml.dump(doc, { noRefs: true, lineWidth: -1 }));
+        editorRef.current?.focus();
+        return;
+      }
+    } catch {
+      // fall through to caret insert if the current content isn't valid YAML
+    }
     if (editorRef.current) {
       const position = editorRef.current.getPosition();
       editorRef.current.executeEdits('snippet', [
@@ -394,13 +419,65 @@ export function PoliciesView({
     }
   };
 
-  // Interactive Test Sandbox State
+  // Interactive Test Sandbox State — schema-driven per selected tool
   const [testToolAction, setTestToolAction] = useState<string>('bk-transfer');
   const [testAmount, setTestAmount] = useState<number>(150000);
   const [testParamsJson, setTestParamsJson] = useState<string>(
-    JSON.stringify({ amount_cents: 150000, recipient_account: '1000000002' }, null, 2)
+    JSON.stringify({ amount: 1500 }, null, 2)
   );
   const [testMode, setTestMode] = useState<'quick' | 'raw'>('quick');
+
+  // Derive the selected tool's input schema so the sandbox sends fields the
+  // tool actually accepts — not a hardcoded amount_cents payload.
+  const testToolSchema = useMemo(() => {
+    const t = allTools.find((x) => x.name === testToolAction);
+    const schema = (t?.input_schema || {}) as Record<string, any>;
+    const props = (schema.properties || {}) as Record<string, any>;
+    const required = new Set<string>(schema.required || []);
+    for (const key of ['anyOf', 'oneOf', 'allOf']) {
+      for (const branch of (schema[key] || []) as any[]) {
+        branch?.required?.forEach((f: string) => required.add(f));
+      }
+    }
+    return { props: Object.entries(props), required };
+  }, [allTools, testToolAction]);
+
+  const sliderParam = useMemo(() => {
+    // The slider drives the tool's primary numeric param (amount-like first)
+    const numeric = testToolSchema.props.filter(([, def]) => {
+      const type = ((def as any)?.type || '') as string;
+      return type === 'number' || type === 'integer';
+    }) as [string, any][];
+    if (numeric.length === 0) return null;
+    const moneyish = numeric.find(([n]) => n === 'amount' || n.endsWith('_cents') || n.toLowerCase().includes('amount'));
+    return (moneyish || numeric[0])[0];
+  }, [testToolSchema]);
+
+  const sampleValue = (name: string, def: any): any => {
+    const type = (def?.type || '') as string;
+    if (type === 'number' || type === 'integer') return name === sliderParam ? testAmount : 1;
+    if (type === 'boolean') return false;
+    if (type === 'array') return [];
+    // strings: plausible placeholders by name shape
+    if (/id$/i.test(name) || /^id/i.test(name)) return 'acc1';
+    if (/currency/i.test(name)) return 'USD';
+    if (/note|desc/i.test(name)) return 'sandbox test';
+    return `test-${name}`;
+  };
+
+  const buildTestArgs = (): Record<string, any> => {
+    const args: Record<string, any> = {};
+    for (const [name, def] of testToolSchema.props) {
+      args[name] = name === sliderParam ? testAmount : sampleValue(name, def);
+    }
+    return args;
+  };
+
+  // Regenerate the payload whenever the tool changes
+  useEffect(() => {
+    setTestParamsJson(JSON.stringify(buildTestArgs(), null, 2));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testToolAction, testAmount, allTools.length]);
   const [testEvaluating, setTestEvaluating] = useState<boolean>(false);
   const [testDecision, setTestDecision] = useState<{
     allowed: boolean;
@@ -414,7 +491,7 @@ export function PoliciesView({
     try {
       let args: any;
       if (testMode === 'quick') {
-        args = { amount_cents: testAmount };
+        args = buildTestArgs();
       } else {
         args = JSON.parse(testParamsJson);
       }
@@ -573,7 +650,7 @@ export function PoliciesView({
                 size="sm"
                 onClick={() =>
                   insertSnippet(
-                    '  - name: "Block rule"\n    action: bk-transfer\n    effect: deny\n    conditions:\n      - field: amount_cents\n        operator: gt\n        value: 100000'
+                    '  - name: "Block rule"\n    action: bk-transfer\n    effect: deny\n    conditions:\n      - field: amount\n        operator: gt\n        value: 500'
                   )
                 }
                 className="h-6 border-white/10 bg-white/5 px-2 text-xs text-ink-secondary hover:text-cyan-300"
@@ -585,7 +662,7 @@ export function PoliciesView({
                 size="sm"
                 onClick={() =>
                   insertSnippet(
-                    '    params:\n      amount_cents:\n        max: 100000\n        daily_cents: 5000000'
+                    '    params:\n      amount:\n        max: 500\n        daily_cents: 250000'
                   )
                 }
                 className="h-6 border-white/10 bg-white/5 px-2 text-xs text-ink-secondary hover:text-cyan-300"
@@ -780,25 +857,37 @@ export function PoliciesView({
               {testMode === 'quick' ? (
                 <div className="space-y-1.5">
                   <div className="flex justify-between font-mono text-xs text-ink-secondary">
-                    <span>Test Amount:</span>
-                    <span className="font-semibold text-white">
-                      ${(testAmount / 100).toLocaleString()} ({testAmount.toLocaleString()} cents)
-                    </span>
+                    {sliderParam ? (
+                      <>
+                        <span>
+                          {sliderParam}:
+                        </span>
+                        <span className="font-semibold text-white">
+                          {testAmount.toLocaleString()}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="font-semibold text-white">No numeric parameters</span>
+                    )}
                   </div>
-                  <input
-                    type="range"
-                    min="1000"
-                    max="300000"
-                    step="5000"
-                    value={testAmount}
-                    onChange={(e) => setTestAmount(Number(e.target.value))}
-                    className="w-full accent-cyan-400"
-                  />
-                  <div className="flex justify-between text-xs text-ink-secondary/70">
-                    <span>$10</span>
-                    <span>$1,000 (Floor)</span>
-                    <span>$3,000</span>
-                  </div>
+                  {sliderParam && (
+                    <>
+                      <input
+                        type="range"
+                        min={1}
+                        max={100000}
+                        step={50}
+                        value={testAmount}
+                        onChange={(e) => setTestAmount(Number(e.target.value))}
+                        className="w-full accent-cyan-400"
+                      />
+                      <div className="flex justify-between text-xs text-ink-secondary/70">
+                        <span>0</span>
+                        <span>{testAmount.toLocaleString()}</span>
+                        <span>100,000</span>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <div>

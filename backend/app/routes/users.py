@@ -121,8 +121,7 @@ async def create_user(
         )
 
         # Audit Log
-        await log_system_action(current_user, "user_created", current_user["id"], current_user["email"], user_id, req.email.lower(), json.dumps({"role": req.role, "full_name": req.full_name})
-        )
+        await log_system_action(current_user, "user_created", user_id, req.email.lower(), {"role": req.role, "full_name": req.full_name})
 
         return dict(row)
 
@@ -192,8 +191,7 @@ async def update_user(
             await conn.execute("UPDATE user_sessions SET revoked = true WHERE user_id = $1", user_id)
 
         # Audit Log
-        await log_system_action(current_user, "user_updated", current_user["id"], current_user["email"], user_id, user["email"], json.dumps({"updated_fields": [k for k, v in req.model_dump().items() if v is not None]})
-        )
+        await log_system_action(current_user, "user_updated", user_id, user["email"], {"updated_fields": [k for k, v in req.model_dump().items() if v is not None]})
 
         return dict(row)
 

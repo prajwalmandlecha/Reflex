@@ -3,12 +3,16 @@
 import datetime
 
 import httpx
+import logging
+
 from fastapi import APIRouter, Body, Depends
 from app.auth import get_current_user, log_system_action, require_permission
 from app.config import settings
 from app.database import get_pool
 from app.redis_client import get_redis
-from app.services.config_propagation import publish_config_update
+from app.services.config_propagation import cache_agent_instance, publish_config_update
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/fleet", tags=["Fleet Control"])
 
@@ -152,7 +156,14 @@ async def halt_fleet(payload: dict = Body(default={}), current_user: dict = Depe
     pool = get_pool()
     async with pool.acquire() as conn:
         await conn.execute("INSERT INTO stop_events (scope, action, reason) VALUES ('fleet', 'stop', $1)", reason)
-        await conn.execute("UPDATE agent_instances SET status = 'killed', updated_at = NOW() WHERE status = 'active'")
+        affected = await conn.fetch(
+            "UPDATE agent_instances SET status = 'killed', updated_at = NOW() WHERE status = 'active' RETURNING id"
+        )
+        for row in affected:
+            try:
+                await cache_agent_instance(row["id"])
+            except Exception as e:
+                logger.warning("Failed to refresh config cache for %s after halt: %s", row["id"], e)
     await publish_config_update("halt_fleet", "fleet")
     await publish_fleet_event("halt_fleet", "fleet", reason)
     await log_system_action(current_user, "fleet_halted", "fleet", "", {"reason": reason})
@@ -166,7 +177,17 @@ async def resume_fleet(current_user: dict = Depends(require_permission("estop:tr
     pool = get_pool()
     async with pool.acquire() as conn:
         await conn.execute("INSERT INTO stop_events (scope, action, reason) VALUES ('fleet', 'resume', 'Fleet resumed by operator')")
-        await conn.execute("UPDATE agent_instances SET status = 'active', updated_at = NOW() WHERE status = 'killed'")
+        affected = await conn.fetch(
+            "UPDATE agent_instances SET status = 'active', updated_at = NOW() WHERE status = 'killed' RETURNING id"
+        )
+        # Refresh the Redis config cache for every revived agent — without
+        # this the gateway keeps reading status='killed' from agp:inst:* and
+        # fail-closes the whole fleet AFTER resume.
+        for row in affected:
+            try:
+                await cache_agent_instance(row["id"])
+            except Exception as e:
+                logger.warning("Failed to refresh config cache for %s after resume: %s", row["id"], e)
     await publish_config_update("resume_fleet", "fleet")
     await publish_fleet_event("resume_fleet", "fleet", "Fleet resumed by operator")
     await log_system_action(current_user, "fleet_resumed", "fleet")
