@@ -6,6 +6,9 @@ import json
 import logging
 from typing import Any
 
+import datetime
+import yaml
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from app.auth import get_current_user, require_permission
 from app.database import get_pool
@@ -19,6 +22,8 @@ from app.models.guardrail import (
     GuardrailVersionResponse,
 )
 from app.services.guardrails import (
+    export_fleet_document,
+    import_fleet_document,
     assemble_manifest,
     diff_manifests,
     generate_guardrail_json_schema,
@@ -88,7 +93,7 @@ async def validate_guardrail_manifest(
         )
 
 
-@router.post("/import", response_model=GuardrailVersionResponse)
+@router.post("/import")
 async def import_guardrail_manifest(
     payload: GuardrailImportRequest,
     current_user: dict = Depends(require_permission("policies:update")),
@@ -100,7 +105,20 @@ async def import_guardrail_manifest(
     """
     try:
         raw: str | dict[str, Any] = payload.manifest_yaml or payload.manifest or {}
+        doc = raw
+        if isinstance(doc, str):
+            import yaml as _yaml
+            doc = _yaml.safe_load(doc)
+        # Fleet documents (defaults + classes) take the multi-scope path;
+        # single-scope manifests keep the original path.
+        if isinstance(doc, dict) and "classes" in doc and "defaults" in doc:
+            operator = current_user.get("email") or payload.changed_by or "operator"
+            summary = payload.change_summary or "Imported fleet policy document"
+            applied = await import_fleet_document(doc, operator, summary)
+            return {"ok": True, "applied": applied, "summary": summary}
         manifest = parse_manifest(raw)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -125,6 +143,28 @@ async def import_guardrail_manifest(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to apply guardrail manifest: {e}",
         )
+
+
+@router.get("/export/fleet", response_model=None)
+async def export_fleet_policy(
+    format: str = Query(default="yaml", regex="^(yaml|json)$"),
+    current_user: dict = Depends(get_current_user),
+):
+    """The ENTIRE fleet policy as one document: global baseline + every class."""
+    try:
+        doc = await export_fleet_document()
+    except Exception as e:
+        logger.exception("Error exporting fleet policy: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to export fleet policy: {e}")
+
+    if format == "json":
+        return doc
+    import yaml as _yaml
+    return Response(
+        content=_yaml.dump(doc, sort_keys=False),
+        media_type="application/x-yaml",
+        headers={"Content-Disposition": 'attachment; filename="reflex.policy.yaml"'},
+    )
 
 
 @router.get("/export/{scope}", response_model=None)

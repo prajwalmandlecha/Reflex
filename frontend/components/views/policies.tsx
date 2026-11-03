@@ -455,11 +455,6 @@ export function PoliciesView({
             <h2 className="font-mono text-base font-bold text-ink-primary">
               Fleet Guardrails
             </h2>
-            {latestVersion && (
-              <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-300">
-                v{latestVersion.version}
-              </span>
-            )}
           </div>
 
           <div className="h-4 w-[1px] bg-white/10" />
@@ -488,17 +483,6 @@ export function PoliciesView({
               <Layers className="h-3 w-3" />
               Agent Class
             </button>
-            <button
-              type="button"
-              onClick={() => setScopeType('instance')}
-              className={cn(
-                'flex items-center gap-1.5 rounded px-2.5 py-1 transition-colors',
-                scopeType === 'instance' ? 'bg-cyan-500/20 font-semibold text-cyan-300' : 'text-ink-secondary hover:text-white'
-              )}
-            >
-              <User className="h-3 w-3" />
-              Instance
-            </button>
           </div>
 
           {/* Secondary Selectors for Class or Instance */}
@@ -511,21 +495,6 @@ export function PoliciesView({
                 {classes.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
                     {c.name} ({c.id})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-
-          {scopeType === 'instance' && (
-            <Select value={selectedInstanceId} onValueChange={setSelectedInstanceId}>
-              <SelectTrigger className="h-8 w-[200px] border-white/10 bg-slate-900 font-mono text-xs text-white">
-                <SelectValue placeholder="Select Instance" />
-              </SelectTrigger>
-              <SelectContent className="border-border bg-slate-900 text-white">
-                {instances.map((i) => (
-                  <SelectItem key={i.id} value={i.id}>
-                    {i.id} ({i.status})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -653,7 +622,7 @@ export function PoliciesView({
             <Select onValueChange={(val) => TEMPLATES[val] && setYamlContent(TEMPLATES[val])}>
               <SelectTrigger className="h-6 w-[150px] border-white/10 bg-slate-900 font-mono text-[11px] text-cyan-400">
                 <Sparkles className="mr-1 h-3 w-3" />
-                <SelectValue placeholder="Load Preset" />
+                <SelectValue placeholder="Examples" />
               </SelectTrigger>
               <SelectContent className="border-border bg-slate-900 text-white">
                 <SelectItem value="baseline">Default Baseline</SelectItem>
@@ -707,7 +676,7 @@ export function PoliciesView({
               <div className="flex items-center gap-2">
                 <Code2 className="h-4 w-4 text-cyan-400" />
                 <span className="font-mono text-xs font-bold text-ink-primary">
-                  Live OPA Rego Compiler
+                  Validation
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -716,7 +685,7 @@ export function PoliciesView({
                 ) : validationResult?.valid ? (
                   <span className="flex items-center gap-1 rounded bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-400 border border-emerald-500/20">
                     <CheckCircle2 className="h-3 w-3" />
-                    OPA Ready
+                    Valid
                   </span>
                 ) : (
                   <span className="flex items-center gap-1 rounded bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-400 border border-rose-500/20">
@@ -743,7 +712,7 @@ export function PoliciesView({
                     onClick={() => setRegoViewOpen(!regoViewOpen)}
                     className="text-cyan-400 hover:underline cursor-pointer"
                   >
-                    {regoViewOpen ? 'Hide OPA Source' : 'View Compiled OPA Rego'}
+                    {regoViewOpen ? 'Hide compiled rules' : 'View compiled rules'}
                   </button>
                 </div>
 

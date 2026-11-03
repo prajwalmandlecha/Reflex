@@ -910,6 +910,112 @@ async def restore_version(version_id: int, changed_by: str = "operator") -> Guar
     )
 
 
+async def export_fleet_document() -> dict:
+    """Assemble the ENTIRE fleet policy as one document: the global baseline
+    plus every agent class's section. This is the operator-facing 'one YAML'
+    — per-scope storage stays underneath (independent versions, surgical
+    restore); this document is the view and interchange format."""
+    global_m = await assemble_manifest("global")
+
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        class_rows = await conn.fetch("SELECT id FROM agent_classes ORDER BY id")
+
+    classes: dict[str, Any] = {}
+    for row in class_rows:
+        cid = row["id"]
+        try:
+            m = await assemble_manifest("class", cid)
+            body = m.model_dump(exclude_none=True)
+            body.pop("metadata", None)
+            classes[cid] = body
+        except ValueError:
+            continue  # class vanished mid-assembly — skip it
+
+    return {
+        "schema_version": "1.0",
+        "fleet": {
+            "name": "reflex-fleet",
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+        },
+        "defaults": _manifest_body(global_m),
+        "classes": classes,
+    }
+
+
+def _manifest_body(m: GuardrailManifest) -> dict:
+    """Manifest without metadata — scope/target come from the fleet doc's
+    section key on import."""
+    body = m.model_dump(exclude_none=True)
+    body.pop("metadata", None)
+    return body
+
+
+async def import_fleet_document(doc: dict, changed_by: str, change_summary: str) -> list[dict]:
+    """Apply a fleet document: validate EVERY section first, then apply each
+    scope. A bad section fails the whole import before anything is touched."""
+    if not isinstance(doc, dict) or "defaults" not in doc:
+        raise ValueError("Fleet document must contain a 'defaults' section")
+
+    sections: list[tuple[str, str | None, dict]] = []
+    defaults = doc.get("defaults") or {}
+    if not isinstance(defaults, dict):
+        raise ValueError("'defaults' section must be a mapping")
+    sections.append(("global", None, defaults))
+
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        class_rows = await conn.fetch("SELECT id FROM agent_classes")
+    known_classes = {r["id"] for r in class_rows}
+
+    classes = doc.get("classes") or {}
+    if not isinstance(classes, dict):
+        raise ValueError("'classes' section must be a mapping of class_id -> guardrails")
+    for cid, body in classes.items():
+        if cid not in known_classes:
+            raise ValueError(f"Unknown agent class '{cid}' in fleet document")
+        if not isinstance(body, dict):
+            raise ValueError(f"Class section '{cid}' must be a mapping")
+        sections.append(("class", cid, body))
+
+    # Validate EVERY section before applying ANY — a bad document must not
+    # half-apply.
+    manifests: list[tuple[str, str | None, GuardrailManifest]] = []
+    errors: list[str] = []
+    for scope, target, body in sections:
+        metadata = GuardrailMetadata(
+            name=f"{target or 'global fleet'} guardrail",
+            scope=scope,
+            target_id=target,
+        )
+        try:
+            m = GuardrailManifest.model_validate({**body, "metadata": metadata.model_dump()})
+            val = await validate_manifest(m)
+            if not val.valid:
+                errors.append(f"{scope}{(':' + target) if target else ''}: {'; '.join(val.errors)}")
+                continue
+            manifests.append((scope, target, m))
+        except Exception as e:
+            errors.append(f"{scope}{(':' + target) if target else ''}: {e}")
+
+    if errors:
+        raise ValueError("Invalid fleet document — " + " | ".join(errors))
+
+    applied: list[dict] = []
+    for scope, target, m in manifests:
+        ver = await split_and_apply_manifest(
+            m,
+            changed_by=changed_by,
+            change_summary=f"{change_summary} [{scope}{(':' + target) if target else ''}]",
+        )
+        applied.append({
+            "scope": scope,
+            "target_id": target,
+            "version": ver.version,
+        })
+    return applied
+
+
 def generate_guardrail_json_schema(tools: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Dynamically compile a Draft-07 JSON Schema for Guardrail manifests with live MCP tool names,
     parameters, and descriptions for IDE autocompletion (VS Code, JetBrains, Monaco)."""

@@ -341,13 +341,13 @@ export function AuditLogView({ entries }: { entries: AuditLogEntry[] }) {
                         <td colSpan={7} className="px-6 py-3">
                           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                             <div>
-                              <div className="mb-1 text-xs font-semibold text-ink-secondary">Request params <span className="text-ink-secondary/50">(redacted)</span></div>
+                              <div className="mb-1 text-xs font-semibold text-ink-secondary">Request params</div>
                               <pre className="max-h-44 overflow-auto rounded-lg border border-white/[0.06] bg-slate-950 p-2.5 font-mono text-[11px] text-ink-primary">
                                 {entry.params && Object.keys(entry.params).length > 0 ? JSON.stringify(entry.params, null, 2) : '—'}
                               </pre>
                             </div>
                             <div>
-                              <div className="mb-1 text-xs font-semibold text-ink-secondary">Response body <span className="text-ink-secondary/50">(redacted)</span></div>
+                              <div className="mb-1 text-xs font-semibold text-ink-secondary">Response body</div>
                               <pre className="max-h-44 overflow-auto rounded-lg border border-white/[0.06] bg-slate-950 p-2.5 font-mono text-[11px] text-ink-primary">
                                 {(() => {
                                   const rd = entry.responseData ?? (entry as any).response_data;
