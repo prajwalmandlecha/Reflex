@@ -222,10 +222,16 @@ export function PoliciesView({
   // Editor ref for inserting snippets
   const editorRef = useRef<any>(null);
 
-  // Fetch current live manifest for active scope
+  // Fetch current live manifest for active scope. activeScope is
+  // "class:<id>" or "instance:<id>" or "global" — split into scope + target
+  // so class/instance scopes fetch THEIR manifest instead of silently
+  // falling back to the baseline template (the old behavior: the Agent
+  // Class tab always showed the global baseline and never the class's
+  // actual guardrails).
   const loadActiveScopeManifest = async (scope: string) => {
+    const [scopeKind, scopeTarget] = scope.split(':');
     try {
-      const res = await api.exportGuardrail(scope);
+      const res = await api.exportGuardrail(scopeKind, scopeTarget || undefined);
       const text = typeof res === 'string' ? res : JSON.stringify(res, null, 2);
       if (text && text.trim().length > 10) {
         setYamlContent(text);
@@ -238,8 +244,9 @@ export function PoliciesView({
       setYamlContent(TEMPLATES.baseline);
     }
 
+    const [versionsScopeKind, versionsScopeTarget] = scope.split(':');
     api
-      .getGuardrailVersions(scope)
+      .getGuardrailVersions(versionsScopeKind, versionsScopeTarget || undefined)
       .then((vers) => {
         if (vers && vers.length > 0) setLatestVersion(vers[0]);
         else setLatestVersion(null);
