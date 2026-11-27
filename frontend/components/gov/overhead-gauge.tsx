@@ -1,13 +1,12 @@
 'use client';
 
-import React from 'react';
-
 interface OverheadGaugeProps {
   overheadMs: number;
+  governanceMs?: number;
   totalMs: number;
 }
 
-export function OverheadGauge({ overheadMs, totalMs }: OverheadGaugeProps) {
+export function OverheadGauge({ overheadMs, governanceMs, totalMs }: OverheadGaugeProps) {
   const pct = totalMs > 0 ? (overheadMs / totalMs) * 100 : 0;
   const clampedPct = Math.min(Math.max(pct, 0), 100);
 
@@ -21,14 +20,14 @@ export function OverheadGauge({ overheadMs, totalMs }: OverheadGaugeProps) {
   const strokeDashoffset = circumference - (clampedPct / 100) * circumference;
 
   return (
-    <div className="flex flex-col items-center justify-center p-4 bg-slate-900/60 rounded-xl border border-slate-800">
+    <div className="glass h-full flex flex-col items-center justify-center p-5 rounded-xl border-white/[0.08]">
       <div className="relative w-28 h-28 flex items-center justify-center">
         <svg className="w-full h-full transform -rotate-90">
           <circle
             cx="56"
             cy="56"
             r={radius}
-            stroke="#1e293b"
+            stroke="rgba(255,255,255,0.08)"
             strokeWidth="8"
             fill="transparent"
           />
@@ -46,18 +45,23 @@ export function OverheadGauge({ overheadMs, totalMs }: OverheadGaugeProps) {
           />
         </svg>
         <div className="absolute flex flex-col items-center justify-center text-center">
-          <span className="text-xl font-bold font-mono text-white">{clampedPct.toFixed(1)}%</span>
-          <span className="text-[11px] text-gray-400 font-mono">Overhead</span>
+          <span className="text-xl font-bold font-mono text-ink-primary tabular">{clampedPct.toFixed(1)}%</span>
+          <span className="text-[11px] text-ink-secondary font-sans">Overhead</span>
         </div>
       </div>
 
-      <div className="mt-3 text-center">
-        <p className="text-xs font-mono text-gray-300">
-          Governance: <span className="font-bold text-white">{overheadMs.toFixed(2)}ms</span>
+      <div className="mt-3 text-center space-y-0.5">
+        <p className="text-xs font-mono text-ink-secondary tabular">
+          Governance: <span className="font-semibold text-ink-primary">{overheadMs.toFixed(2)}ms</span>
         </p>
-        <p className="text-[11px] text-gray-500 font-mono">
-          Out of <span className="text-gray-300">{totalMs.toFixed(2)}ms</span> total
+        <p className="text-[11px] text-ink-secondary/70 font-mono tabular">
+          Out of <span className="text-ink-secondary">{totalMs.toFixed(2)}ms</span> total
         </p>
+        {governanceMs !== undefined && (
+          <p className="text-[11px] text-ink-secondary/70 font-mono tabular">
+            Governance stage: <span className="text-ink-secondary">{governanceMs.toFixed(2)}ms</span>
+          </p>
+        )}
       </div>
     </div>
   );

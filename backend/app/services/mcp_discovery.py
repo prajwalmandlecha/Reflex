@@ -4,11 +4,54 @@ Discovers tools (tools/list), resources (resources/list) and prompts
 (prompts/list) so the Control Center can show everything a bank exposes.
 """
 
+import ipaddress
 import json
 import logging
+import os
+import socket
+from urllib.parse import urlparse
+
 import httpx
+from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+
+def _is_blocked_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
+        return True
+    allow_private = settings.agp_env == "dev" or os.getenv("ALLOW_PRIVATE_DOWNSTREAM") == "true"
+    if not allow_private and (ip_obj.is_loopback or ip_obj.is_private):
+        return True
+    return False
+
+
+def validate_downstream_url(raw_url: str | None) -> str | None:
+    """Validate an operator-supplied MCP/REST base URL against SSRF targets."""
+    if raw_url is None:
+        return None
+    url = raw_url.strip()
+    if not url:
+        return url
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"Unsupported or invalid downstream URL scheme: {url!r}")
+    host = parsed.hostname.strip("[]")
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+            for info in infos:
+                resolved = ipaddress.ip_address(info[4][0])
+                if _is_blocked_ip(resolved):
+                    raise ValueError(f"Downstream URL resolves to blocked IP address: {resolved}")
+        except socket.gaierror:
+            pass
+    else:
+        if _is_blocked_ip(ip_obj):
+            raise ValueError(f"Downstream URL targets blocked IP address: {ip_obj}")
+    return url
 
 
 async def _mcp_request(client: httpx.AsyncClient, mcp_url: str, headers: dict, method: str, req_id: int) -> dict | None:
@@ -40,12 +83,13 @@ async def fetch_mcp_tools(mcp_url: str, timeout: float = 2.0) -> list[dict] | No
         return None
 
     try:
+        validate_downstream_url(mcp_url)
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
         }
 
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             # 1. Send initialize (stateless protocol 2025-06-18; session optional)
             init_payload = {
                 "jsonrpc": "2.0",
@@ -93,12 +137,13 @@ async def fetch_mcp_resources(mcp_url: str, timeout: float = 2.0) -> list[dict] 
         return None
 
     try:
+        validate_downstream_url(mcp_url)
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
         }
 
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             init_payload = {
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -144,12 +189,13 @@ async def fetch_mcp_prompts(mcp_url: str, timeout: float = 2.0) -> list[dict] | 
         return None
 
     try:
+        validate_downstream_url(mcp_url)
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
         }
 
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             init_payload = {
                 "jsonrpc": "2.0",
                 "id": 1,

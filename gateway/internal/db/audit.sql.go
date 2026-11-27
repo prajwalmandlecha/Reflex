@@ -140,10 +140,13 @@ SELECT
     agent_id,
     agent_class_id,
     action,
+    bank_connection_id,
     params,
     response_data,
     decision,
     deny_stage,
+    deny_rule,
+    deny_ref,
     governance_overhead_ms,
     reason,
     prev_hash,
@@ -160,10 +163,13 @@ type ListAuditLogForVerifyRow struct {
 	AgentID              string        `json:"agent_id"`
 	AgentClassID         pgtype.Text   `json:"agent_class_id"`
 	Action               string        `json:"action"`
+	BankConnectionID     pgtype.Text   `json:"bank_connection_id"`
 	Params               []byte        `json:"params"`
 	ResponseData         []byte        `json:"response_data"`
 	Decision             string        `json:"decision"`
 	DenyStage            pgtype.Text   `json:"deny_stage"`
+	DenyRule             pgtype.Text   `json:"deny_rule"`
+	DenyRef              pgtype.Text   `json:"deny_ref"`
 	GovernanceOverheadMs pgtype.Float8 `json:"governance_overhead_ms"`
 	Reason               pgtype.Text   `json:"reason"`
 	PrevHash             pgtype.Text   `json:"prev_hash"`
@@ -185,10 +191,13 @@ func (q *Queries) ListAuditLogForVerify(ctx context.Context) ([]ListAuditLogForV
 			&i.AgentID,
 			&i.AgentClassID,
 			&i.Action,
+			&i.BankConnectionID,
 			&i.Params,
 			&i.ResponseData,
 			&i.Decision,
 			&i.DenyStage,
+			&i.DenyRule,
+			&i.DenyRef,
 			&i.GovernanceOverheadMs,
 			&i.Reason,
 			&i.PrevHash,

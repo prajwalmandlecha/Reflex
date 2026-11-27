@@ -17,11 +17,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
-
+	"syscall"
 	"time"
 
 	"github.com/agp/gateway/internal/audit"
@@ -79,6 +81,36 @@ const (
 	callKindPrompt   callKind = "prompt"
 )
 
+type ctxKey string
+
+const agentIDCtxKey ctxKey = "agent_id"
+
+func withAgentID(ctx context.Context, agentID string) context.Context {
+	return context.WithValue(ctx, agentIDCtxKey, agentID)
+}
+
+func agentIDFromCtx(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	v, _ := ctx.Value(agentIDCtxKey).(string)
+	return v
+}
+
+func isBlockedRemoteIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	allowPrivate := os.Getenv("AGP_ENV") == "dev" || os.Getenv("ALLOW_PRIVATE_DOWNSTREAM") == "true"
+	if !allowPrivate && (ip.IsLoopback() || ip.IsPrivate()) {
+		return true
+	}
+	return false
+}
+
 // MCPProxy is the core gateway component: an HTTP handler that intercepts MCP
 // JSON-RPC requests, runs them through the governance pipeline, and proxies
 // allowed calls to downstream MCP or REST servers.
@@ -89,6 +121,8 @@ type MCPProxy struct {
 	openAPIMux         sync.RWMutex
 	connAuth           map[string]*downstreamAuth // connection_id → downstream creds
 	connAuthMux        sync.RWMutex
+	sensitiveConns     map[string]bool // connection_id → sensitive_response flag
+	sensitiveConnsMux  sync.RWMutex
 	toolRouting        map[string]toolRouteEntry // tool_name → {connection_id, sensitive}
 	toolRoutingMux     sync.RWMutex
 	promptRouting      map[string]string // prompt_name → service/connection_id
@@ -105,10 +139,6 @@ type MCPProxy struct {
 	rdb                *redis.Client
 	logger             *slog.Logger
 	client             *http.Client
-
-	// Redaction config: extra sensitive keys (admin-configured) merged with the
-	// built-in defaults, plus a per-connection "sensitive response" flag that
-	// suppresses persisting/broadcasting the response body entirely.
 }
 
 // NewMCPProxy creates a governance-enforcing MCP proxy with the given
@@ -125,10 +155,25 @@ func NewMCPProxy(
 	rdb *redis.Client,
 	logger *slog.Logger,
 ) *MCPProxy {
+	dialer := &net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Control: func(network, address string, c syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			if ip := net.ParseIP(host); isBlockedRemoteIP(ip) {
+				return fmt.Errorf("blocked downstream IP: %s", host)
+			}
+			return nil
+		},
+	}
 	return &MCPProxy{
 		targets:         targets,
 		openAPITargets:  make(map[string]*OpenAPISpecTarget),
 		connAuth:        make(map[string]*downstreamAuth),
+		sensitiveConns:  make(map[string]bool),
 		toolRouting:     make(map[string]toolRouteEntry),
 		promptRouting:   make(map[string]string),
 		resourceRouting: make(map[string]string),
@@ -141,20 +186,38 @@ func NewMCPProxy(
 		jwtMgr:          jwtMgr,
 		rdb:             rdb,
 		logger:          logger,
-		client:          &http.Client{Timeout: 15 * time.Second},
+		// Upstream client. Pools connections per upstream and blocks SSRF IPs
+		// and HTTP redirects across downstream calls.
+		client: &http.Client{
+			Timeout: 15 * time.Second,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				DialContext:           dialer.DialContext,
+				ForceAttemptHTTP2:     true,
+				MaxIdleConns:          200,
+				MaxIdleConnsPerHost:   64,
+				IdleConnTimeout:       90 * time.Second,
+				TLSHandshakeTimeout:   5 * time.Second,
+				ExpectContinueTimeout: 1 * time.Second,
+			},
+		},
 	}
 }
 
 // connectionEntry mirrors a single bank_connections row as cached in Redis
 // under agp:connections by the backend.
 type connectionEntry struct {
-	ID             string          `json:"id"`
-	Name           string          `json:"name"`
-	SourceType     string          `json:"source_type"`
-	MCPURL         string          `json:"mcp_url"`
-	BaseURL        string          `json:"base_url"`
-	OpenAPISpec    string          `json:"openapi_spec"`
-	DownstreamAuth *downstreamAuth `json:"downstream_auth"`
+	ID                string          `json:"id"`
+	Name              string          `json:"name"`
+	SourceType        string          `json:"source_type"`
+	MCPURL            string          `json:"mcp_url"`
+	BaseURL           string          `json:"base_url"`
+	OpenAPISpec       string          `json:"openapi_spec"`
+	DownstreamAuth    *downstreamAuth `json:"downstream_auth"`
+	SensitiveResponse bool            `json:"sensitive_response"`
 }
 
 // downstreamAuth carries a connection's decrypted credentials so the gateway
@@ -240,16 +303,43 @@ func (p *MCPProxy) loadConnectionAuth(ctx context.Context) {
 	}
 
 	newAuth := make(map[string]*downstreamAuth)
+	newSens := make(map[string]bool)
 	for id, conn := range mapping {
 		if conn.DownstreamAuth != nil && conn.DownstreamAuth.Secret != "" {
 			newAuth[id] = conn.DownstreamAuth
+		}
+		if conn.SensitiveResponse {
+			newSens[id] = true
 		}
 	}
 
 	p.connAuthMux.Lock()
 	p.connAuth = newAuth
 	p.connAuthMux.Unlock()
+	p.sensitiveConnsMux.Lock()
+	p.sensitiveConns = newSens
+	p.sensitiveConnsMux.Unlock()
 	p.logger.Info("loaded downstream connection auth", "count", len(newAuth))
+}
+
+func (p *MCPProxy) isSensitiveResponse(connectionID, toolName string) bool {
+	if connectionID != "" {
+		p.sensitiveConnsMux.RLock()
+		sensConn := p.sensitiveConns[connectionID]
+		p.sensitiveConnsMux.RUnlock()
+		if sensConn {
+			return true
+		}
+	}
+	if toolName != "" {
+		p.toolRoutingMux.RLock()
+		e, ok := p.toolRouting[toolName]
+		p.toolRoutingMux.RUnlock()
+		if ok && e.Sensitive {
+			return true
+		}
+	}
+	return false
 }
 
 // authForConnection returns the downstream-auth descriptor for a connection, or nil.
@@ -274,6 +364,12 @@ func (p *MCPProxy) sensitiveKeys() map[string]bool {
 // redact_response keys, matched recursively at any depth. Whole-body
 // suppression was removed — redaction is param-level only.
 func (p *MCPProxy) redactForStorage(connectionID, toolName string, v any) any {
+	if v == nil {
+		return nil
+	}
+	if p.isSensitiveResponse(connectionID, toolName) {
+		return map[string]any{"_suppressed": true}
+	}
 	return redactValue(v, p.responseRedactKeys(toolName))
 }
 
@@ -332,19 +428,15 @@ func (p *MCPProxy) LoadNativeTargets(ctx context.Context) {
 	p.logger.Info("loaded native mcp targets from db/redis", "count", len(targets))
 }
 
-// getTarget returns the downstream URL for a service name, or the default.
+// getTarget returns the downstream URL for a registered service name (fails closed if empty or unknown).
 func (p *MCPProxy) getTarget(serviceName string) (string, bool) {
+	if serviceName == "" {
+		return "", false
+	}
 	p.targetsMux.RLock()
 	defer p.targetsMux.RUnlock()
-	if serviceName != "" {
-		if url, ok := p.targets[serviceName]; ok {
-			return url, true
-		}
-	}
-	if url, ok := p.targets["default"]; ok {
-		return url, true
-	}
-	return "", false
+	url, ok := p.targets[serviceName]
+	return url, ok
 }
 
 // rangeTargets calls fn for each target (snapshot under read lock).
@@ -361,6 +453,7 @@ func (p *MCPProxy) rangeTargets(fn func(svcName, targetBaseURL string)) {
 // to the correct downstream and to decide per-tool response redaction.
 type toolRouteEntry struct {
 	ConnectionID   string   `json:"connection_id"`
+	Sensitive      bool     `json:"sensitive,omitempty"`
 	RedactRequest  []string `json:"redact_request,omitempty"`  // keys scrubbed from logged/streamed request params
 	RedactResponse []string `json:"redact_response,omitempty"` // keys scrubbed from logged/streamed response bodies
 }
@@ -562,6 +655,9 @@ func (p *MCPProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Step 1: Extract Agent Identity
 	agentID, agentKind, err := p.extractIdentity(r)
+	if err == nil && agentID != "" {
+		r = r.WithContext(withAgentID(r.Context(), agentID))
+	}
 	if err != nil {
 		scheme := "http"
 		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
@@ -593,6 +689,20 @@ func (p *MCPProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if agentCfg.Status == "revoked" {
 		p.logger.Warn("request blocked by agent status revocation", "agent_id", agentID)
+		// A revocation is a governance denial: it must leave a trace even though
+		// it short-circuits before the gauntlet.
+		p.recordOutcome(r.Context(), &outcomeParams{
+			agentID:    agentID,
+			classID:    classID,
+			actionName: "killswitch",
+			allowed:    false,
+			denyStage:  "killswitch",
+			denyRule:   "agent_revoked",
+			denyRef:    agentID,
+			reason:     "agent is revoked",
+			timings:    GovernanceTimings{GovernanceTotal: ms(time.Since(reqStart))},
+			totalMs:    ms(time.Since(reqStart)),
+		})
 		p.sendErrorResponse(w, r, nil, "agent is revoked")
 		return
 	}
@@ -601,6 +711,22 @@ func (p *MCPProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// agent-kind rules. Only an explicitly "active" agent may act.
 	if agentCfg.Status != "active" {
 		p.logger.Warn("request blocked: agent config not active", "agent_id", agentID, "status", agentCfg.Status)
+		rule := "agent_not_active"
+		if agentCfg.Status == "killed" {
+			rule = "fleet_halt"
+		}
+		p.recordOutcome(r.Context(), &outcomeParams{
+			agentID:    agentID,
+			classID:    classID,
+			actionName: "killswitch",
+			allowed:    false,
+			denyStage:  "killswitch",
+			denyRule:   rule,
+			denyRef:    agentID,
+			reason:     "agent config unavailable or not active",
+			timings:    GovernanceTimings{GovernanceTotal: ms(time.Since(reqStart))},
+			totalMs:    ms(time.Since(reqStart)),
+		})
 		p.sendErrorResponse(w, r, nil, "agent config unavailable or not active")
 		return
 	}
@@ -830,10 +956,12 @@ func (p *MCPProxy) handleToolsCall(
 	allowed, deny, timings, committedEntries := p.governCall(r.Context(), callKindTool, agentID, classID, agentKind, toolName, allowedTools, agentCfg, args)
 	denyStage, denyRule, denyRef, reason := denyFields(deny)
 
-	downstreamStart := time.Now()
 	var responseData any
+	var upstreamMs float64
 	if allowed {
-		ok, respBytes := p.proxyToTarget(w, r, targetURL, bodyBytes, serviceName)
+		var ok bool
+		var respBytes []byte
+		ok, respBytes, upstreamMs = p.proxyToTarget(w, r, targetURL, bodyBytes, serviceName)
 		if !ok {
 			// Downstream unreachable/5xx AFTER governance committed counters:
 			// refund the budget and record a downstream-stage failure.
@@ -848,7 +976,7 @@ func (p *MCPProxy) handleToolsCall(
 		p.logger.Warn("mcp tool execution DENIED", "agent_id", agentID, "tool", toolName, "stage", denyStage, "rule", denyRule, "ref", denyRef, "reason", reason)
 		p.sendErrorResponse(w, r, reqID, reason)
 	}
-	downstreamMs := ms(time.Since(downstreamStart))
+	downstreamMs := upstreamMs
 	if !allowed {
 		downstreamMs = 0
 	}
@@ -888,10 +1016,19 @@ func (p *MCPProxy) handleGovernedRead(
 		kind = callKindPrompt
 	}
 	params, _ := rpcReq["params"].(map[string]any)
-	// Identify the action: resources use a URI, prompts use a name.
-	actionName, _ := params["uri"].(string)
-	if actionName == "" {
+	// Strictly bind actionName to method so prompts/get cannot spoof params.uri.
+	var actionName string
+	if method == "prompts/get" {
+		if uriVal, _ := params["uri"].(string); uriVal != "" {
+			p.sendErrorResponse(w, r, reqID, "prompts/get must specify params.name without params.uri")
+			return
+		}
 		actionName, _ = params["name"].(string)
+	} else {
+		actionName, _ = params["uri"].(string)
+		if actionName == "" {
+			actionName, _ = params["name"].(string)
+		}
 	}
 
 	// Resources/prompts don't move money; governance still applies (killswitch,
@@ -899,10 +1036,12 @@ func (p *MCPProxy) handleGovernedRead(
 	allowed, deny, timings, committedEntries := p.governCall(r.Context(), kind, agentID, classID, agentKind, actionName, allowedTools, agentCfg, params)
 	denyStage, denyRule, denyRef, reason := denyFields(deny)
 
-	downstreamStart := time.Now()
 	var responseData any
+	var upstreamMs float64
 	if allowed {
-		ok, respBytes := p.proxyToTarget(w, r, targetURL, bodyBytes, serviceName)
+		var ok bool
+		var respBytes []byte
+		ok, respBytes, upstreamMs = p.proxyToTarget(w, r, targetURL, bodyBytes, serviceName)
 		if !ok {
 			p.rollbackCommittedEntries(committedEntries, agentID, actionName)
 			allowed = false
@@ -915,7 +1054,7 @@ func (p *MCPProxy) handleGovernedRead(
 		p.logger.Warn("mcp resource/prompt access DENIED", "agent_id", agentID, "kind", string(kind), "action", actionName, "stage", denyStage, "reason", reason)
 		p.sendErrorResponse(w, r, reqID, reason)
 	}
-	downstreamMs := ms(time.Since(downstreamStart))
+	downstreamMs := upstreamMs
 	if !allowed {
 		downstreamMs = 0
 	}

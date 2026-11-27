@@ -46,6 +46,10 @@ class RuleCondition(BaseModel):
 class GuardrailRule(BaseModel):
     name: str = ""
     action: str = "*"
+    # Multi-tool rules: either a single action (backward compat) or a list of
+    # tool names / group names. Groups resolve at apply time; the stored
+    # visual_rules are always the expanded per-tool form.
+    actions: list[str] = Field(default_factory=list)
     effect: Literal["allow", "deny"] = "deny"
     conditions: list[RuleCondition] = Field(default_factory=list)
 
@@ -103,9 +107,15 @@ class GuardrailManifest(BaseModel):
     rules: list[GuardrailRule] = Field(default_factory=list)
     limits: dict[str, ToolLimits] = Field(default_factory=dict)
     shared_limits: dict[str, SharedToolLimits] = Field(default_factory=dict)
+    # Named tool groups — rules and aggregate limits reference groups; the
+    # compiler expands them per tool at apply time.
+    groups: dict[str, list[str]] = Field(default_factory=dict)
     # Param-level redaction per tool (keys scrubbed from audit log + live
     # stream; never from the downstream call). Versioned with the manifest.
     redaction: dict[str, ToolRedaction] = Field(default_factory=dict)
+    # Redaction baseline applied to EVERY tool in scope, merged under the
+    # per-tool entries — the "never log account numbers anywhere" layer.
+    redaction_defaults: ToolRedaction = Field(default_factory=ToolRedaction)
 
 
 class GuardrailImportRequest(BaseModel):

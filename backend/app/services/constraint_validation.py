@@ -27,6 +27,20 @@ VALID_SHARED_SCOPES = {"class", "fleet"}
 VALID_SHARED_WINDOWS = {"daily", "hourly", "monthly"}
 
 
+def _is_positive_number(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0
+
+
+def _valid_hhmm(val: Any) -> bool:
+    if not isinstance(val, str):
+        return False
+    parts = val.strip().split(":")
+    if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+        return False
+    h, m = int(parts[0]), int(parts[1])
+    return 0 <= h <= 23 and 0 <= m <= 59
+
+
 async def _load_tool_schemas() -> dict[str, dict]:
     """Return {tool_name: input_schema} for every registered tool."""
     pool = get_pool()
@@ -89,7 +103,7 @@ async def validate_fleet_caps(caps: Any) -> list[str]:
                     f"fleet cap parameter '{param}' for tool '{tool_name}' "
                     f"does not exist in its input schema (typo?)"
                 )
-            if not isinstance(limit, (int, float)) or limit <= 0:
+            if not _is_positive_number(limit):
                 errors.append(
                     f"fleet cap limit_cents for tool '{tool_name}' must be a positive number"
                 )
@@ -125,11 +139,11 @@ async def validate_fleet_rate_limits(rate_limits: Any) -> list[str]:
                 continue
             max_calls = rl.get("max_calls")
             window_seconds = rl.get("window_seconds")
-            if not isinstance(max_calls, (int, float)) or max_calls <= 0:
+            if not _is_positive_number(max_calls):
                 errors.append(
                     f"fleet rate limit max_calls for tool '{tool_name}' must be a positive number"
                 )
-            if not isinstance(window_seconds, (int, float)) or window_seconds <= 0:
+            if not _is_positive_number(window_seconds):
                 errors.append(
                     f"fleet rate limit window_seconds for tool '{tool_name}' must be a positive number"
                 )
@@ -200,16 +214,30 @@ async def validate_class_config(
                                 f"'{pname}' on tool '{tool_name}' "
                                 f"(valid keys: {', '.join(sorted(VALID_PARAM_KEYS))})"
                             )
-                        elif not isinstance(pval, (int, float)):
+                        elif not _is_positive_number(pval):
                             errors.append(
                                 f"parameter rule '{pkey}' for parameter '{pname}' on "
-                                f"tool '{tool_name}' must be numeric"
+                                f"tool '{tool_name}' must be a positive number"
                             )
 
+            if key == "time_window":
+                if not isinstance(val, dict):
+                    errors.append(f"time_window for tool '{tool_name}' must be an object with 'start' and 'end'")
+                else:
+                    s_val, e_val = val.get("start"), val.get("end")
+                    if (s_val or e_val) and not (_valid_hhmm(s_val) and _valid_hhmm(e_val)):
+                        errors.append(
+                            f"time_window for tool '{tool_name}' must specify valid HH:MM (00:00-23:59) start and end"
+                        )
+
             if key == "rate_limit":
-                if not isinstance(val, dict) or "max_calls" not in val:
+                if not isinstance(val, dict) or not _is_positive_number(val.get("max_calls")):
                     errors.append(
-                        f"rate_limit for tool '{tool_name}' must be an object with 'max_calls'"
+                        f"rate_limit for tool '{tool_name}' must be an object with positive numeric 'max_calls'"
+                    )
+                elif "window_seconds" in val and not _is_positive_number(val.get("window_seconds")):
+                    errors.append(
+                        f"rate_limit window_seconds for tool '{tool_name}' must be a positive number"
                     )
 
             # 3b. Shared (class/fleet-scoped) rate limits. Fleet-scoped rate
@@ -241,11 +269,11 @@ async def validate_class_config(
                             f"shared_rate_limits scope '{scope}' for tool '{tool_name}' invalid "
                             f"(valid scopes: {', '.join(sorted(VALID_SHARED_SCOPES))})"
                         )
-                    if not isinstance(max_calls, (int, float)) or max_calls <= 0:
+                    if not _is_positive_number(max_calls):
                         errors.append(
                             f"shared_rate_limits max_calls for tool '{tool_name}' must be a positive number"
                         )
-                    if not isinstance(window_seconds, (int, float)) or window_seconds <= 0:
+                    if not _is_positive_number(window_seconds):
                         errors.append(
                             f"shared_rate_limits window_seconds for tool '{tool_name}' must be a positive number"
                         )
@@ -290,7 +318,7 @@ async def validate_class_config(
                             f"shared_caps parameter '{param}' for tool '{tool_name}' "
                             f"does not exist in its input schema (typo?)"
                         )
-                    if not isinstance(limit, (int, float)) or limit <= 0:
+                    if not _is_positive_number(limit):
                         errors.append(
                             f"shared_caps limit_cents for tool '{tool_name}' must be a positive number"
                         )

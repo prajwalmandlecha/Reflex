@@ -12,8 +12,8 @@
     --surface-2: rgba(28, 38, 52, 0.45);
     --surface-glass: rgba(255, 255, 255, 0.04);
     --surface-glass-hover: rgba(255, 255, 255, 0.07);
-    --border: rgba(255, 255, 255, 0.05);
-    --border-strong: rgba(255, 255, 255, 0.10);
+    --border: rgba(255, 255, 255, 0.07);
+    --border-strong: rgba(255, 255, 255, 0.12);
     --text-primary: #eaf0f6;
     --text-secondary: #8b96a3;
     --accent: #4c8dff;
@@ -60,7 +60,6 @@
     --accent-foreground: var(--text-primary);
     --destructive: var(--signal-stopped);
     --destructive-foreground: #ffffff;
-    --border: var(--border);
     --input: var(--border-strong);
     --ring: var(--accent);
     --radius: 10px;

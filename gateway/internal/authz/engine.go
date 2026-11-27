@@ -194,9 +194,18 @@ func (e *Engine) loadAndCompile(ctx context.Context, force bool) error {
 	var rawSources []string
 	redisVal, err := e.rdb.Get(ctx, "agp:policy:active").Result()
 	if err == nil && redisVal != "" {
-		// Redis stores the concatenation of full policy sources; split them back
-		// into individual modules on their package declarations.
-		rawSources = append(rawSources, splitPolicySources(redisVal)...)
+		// Backend caches active Rego modules as a JSON array of strings to preserve
+		// individual module boundaries; fall back to splitting plain text if needed.
+		var jsonSources []string
+		if jsonErr := json.Unmarshal([]byte(redisVal), &jsonSources); jsonErr == nil {
+			for _, src := range jsonSources {
+				if src != "" {
+					rawSources = append(rawSources, src)
+				}
+			}
+		} else {
+			rawSources = append(rawSources, splitPolicySources(redisVal)...)
+		}
 	} else {
 		q := db.New(e.db)
 		rows, err := q.ListActivePolicies(ctx)
@@ -204,7 +213,7 @@ func (e *Engine) loadAndCompile(ctx context.Context, force bool) error {
 			for _, row := range rows {
 				src := row.RegoSource.String
 				if src != "" {
-					rawSources = append(rawSources, splitPolicySources(src)...)
+					rawSources = append(rawSources, src)
 					if row.Version > version {
 						version = row.Version
 					}
@@ -276,26 +285,36 @@ deny if {
 	not within_window(tw.start, tw.end)
 }
 
-reason := sprintf("action '%s' is restricted outside business hours (%s to %s UTC)", [input.action, input.constraints.time_window.start, input.constraints.time_window.end]) if {
+deny_reason contains sprintf("action '%s' is restricted outside business hours (%s to %s UTC)", [input.action, input.constraints.time_window.start, input.constraints.time_window.end]) if {
 	tw := input.constraints.time_window
 	tw.start != ""
 	tw.end != ""
 	not within_window(tw.start, tw.end)
 }
 
+reason := concat("; ", sort(deny_reason)) if {
+	deny
+	count(deny_reason) > 0
+}
+
+reason := "denied by policy" if {
+	deny
+	count(deny_reason) == 0
+}
+
 within_window(start, end) if {
-	start <= end
+	start_minutes(start) <= start_minutes(end)
 	now_minutes >= start_minutes(start)
 	now_minutes <= start_minutes(end)
 }
 
 within_window(start, end) if {
-	start > end
+	start_minutes(start) > start_minutes(end)
 	now_minutes >= start_minutes(start)
 }
 
 within_window(start, end) if {
-	start > end
+	start_minutes(start) > start_minutes(end)
 	now_minutes <= start_minutes(end)
 }
 
@@ -422,13 +441,17 @@ func aggregatorModule(n int) string {
 		fmt.Fprintf(&b, "allow if {\n\tdata.agp.policies.p%d.allow\n\tnot deny\n}\n\n", i)
 	}
 
-	// Reason: reflect the merged decision. Sub-policy `reason` rules are partial
-	// and vary widely, so rather than fragile else-chains we surface a clear,
-	// decision-accurate reason. (Per-policy reasons remain available under
-	// data.agp.policies.p<i>.reason for debugging.)
-	b.WriteString("reason := \"denied by policy\" if {\n\tdeny\n}\n\n")
-	b.WriteString("reason := \"allowed by policy\" if {\n\tallow\n\tnot deny\n}\n\n")
-	b.WriteString("reason := \"denied by policy (no rule matched)\" if {\n\tnot allow\n\tnot deny\n}\n")
+	// Reason: merge the per-policy reasons of whichever policies denied. Each
+	// compiled policy exposes `deny_reason` (a set of human-readable rule
+	// matches); concatenating them tells the operator WHICH rule denied instead
+	// of a generic "denied by policy". Hand-written policies that don't define
+	// `deny_reason` simply contribute nothing and fall back.
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "deny_reasons contains t if {\n\tsome t in data.agp.policies.p%d.deny_reason\n}\n\n", i)
+	}
+	b.WriteString("reason := concat(\"; \", sort(deny_reasons)) if {\n\tdeny\n\tcount(deny_reasons) > 0\n}\n\n")
+	b.WriteString("reason := \"denied by policy\" if {\n\tdeny\n\tcount(deny_reasons) == 0\n}\n\n")
+	b.WriteString("reason := \"allowed by policy\" if {\n\tallow\n\tnot deny\n}\n")
 
 	return b.String()
 }

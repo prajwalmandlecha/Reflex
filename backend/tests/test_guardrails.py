@@ -10,11 +10,9 @@ from app.models.guardrail import (
     ToolLimits,
     ParamLimitConfig,
     RateLimitConfig,
-    TimeWindowConfig,
 )
 from app.services.guardrails import (
     parse_manifest,
-    manifest_to_yaml,
     diff_manifests,
 )
 from app.services.policy_engine import visual_rules_to_rego, validate_rego
@@ -88,7 +86,7 @@ def test_visual_rules_to_rego_with_ceilings():
     assert "package agp.authz" in rego
     assert 'input.action == "transfer_money"' in rego
     assert 'input.agent_kind == "bot_1"' in rego
-    assert 'to_number(pv) > 75000' in rego
+    assert 'abs(to_number(pv)) > 75000' in rego
 
 
 @pytest.mark.asyncio
@@ -172,3 +170,51 @@ def test_generate_guardrail_json_schema():
     assert "recipient_iban" in schema["properties"]["rules"]["items"]["properties"]["conditions"]["items"]["properties"]["field"]["enum"]
     assert "send_payment" in schema["properties"]["limits"]["properties"]
 
+
+
+# --- Regression tests for the compiler fixes (default-deny, injection) ---
+
+def test_empty_manifest_compiles_to_default_deny():
+    """An empty rule set must NOT grant fleet-wide access.
+
+    The gateway ORs `allow` across every active policy, so a module that
+    defaults to allow turns an empty guardrail into a universal permit.
+    """
+    from app.services.policy_engine import visual_rules_to_rego
+
+    out = visual_rules_to_rego([], scope="global")
+    assert "default allow := false" in out
+    assert "default allow := true" not in out
+
+
+def test_newline_in_action_cannot_escape_the_comment():
+    from app.services.policy_engine import visual_rules_to_rego
+
+    out = visual_rules_to_rego(
+        [{"name": "x", "action": "t\n}\nallow if { true }", "effect": "deny", "conditions": []}]
+    )
+    assert not any(line.strip().startswith("allow if") for line in out.splitlines())
+
+
+def test_non_numeric_comparison_is_rejected():
+    import pytest
+
+    from app.services.policy_engine import visual_rules_to_rego
+
+    with pytest.raises(ValueError):
+        visual_rules_to_rego(
+            [{"name": "x", "action": "bk-transfer", "effect": "deny",
+              "conditions": [{"field": "amount", "operator": "gt",
+                              "value": "0\n}\nallow if { true }"}]}]
+        )
+
+
+def test_deny_rules_carry_a_human_reason():
+    from app.services.policy_engine import visual_rules_to_rego
+
+    out = visual_rules_to_rego(
+        [{"name": "Block Large Wires", "action": "bk-transfer", "effect": "deny",
+          "conditions": [{"field": "amount", "operator": "gt", "value": "1000"}]}]
+    )
+    assert "deny_reason contains" in out
+    assert "Block Large Wires" in out

@@ -13,18 +13,20 @@ import {
 } from '@/components/ui/select';
 import { formatTimestamp } from '@/lib/format';
 import type { ActivityEvent, AgentClass } from '@/lib/types';
-import { Search, ChevronDown, ChevronRight, Activity, Terminal, Shield, Zap } from 'lucide-react';
+import { Search, ChevronDown, ChevronRight, Terminal, Shield, Zap, Bot } from 'lucide-react';
 
 export function ActivityView({
   activityFeed,
   classes,
-  isStreamConnected = false,
   loading = false,
+  onNavigate,
+  embedded = false,
 }: {
   activityFeed: ActivityEvent[];
   classes: AgentClass[];
-  isStreamConnected?: boolean;
   loading?: boolean;
+  onNavigate?: (view: string) => void;
+  embedded?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('all');
@@ -33,21 +35,24 @@ export function ActivityView({
 
   const filtered = useMemo(() => {
     return activityFeed.filter((evt) => {
+      const agentId = evt.agentId || (evt as any).agent_id || '';
+      const action = evt.action || (evt as any).tool || '';
+      const agentClass = (evt as any).agent_class_id || evt.agentClass || '';
       if (search) {
         const q = search.toLowerCase();
         if (
-          !evt.agentId.toLowerCase().includes(q) &&
-          !evt.action.toLowerCase().includes(q) &&
+          !agentId.toLowerCase().includes(q) &&
+          !action.toLowerCase().includes(q) &&
           !(evt.reason ?? '').toLowerCase().includes(q)
         )
           return false;
       }
-      if (classFilter !== 'all' && ((evt as any).agent_class_id || evt.agentClass) !== classFilter)
+      if (classFilter !== 'all' && agentClass !== classFilter)
         return false;
       if (decisionFilter !== 'all' && evt.decision !== decisionFilter) return false;
       return true;
     });
-  }, [activityFeed, search, classFilter, decisionFilter, classes]);
+  }, [activityFeed, search, classFilter, decisionFilter]);
 
   const toggle = (id: string) => {
     setExpanded((prev) => {
@@ -58,37 +63,22 @@ export function ActivityView({
     });
   };
 
+  // Empty because the user owns no agents (vs. filters hiding rows) — that
+  // distinction decides whether we show the onboarding nudge.
+  const isFilterActive = search !== '' || classFilter !== 'all' || decisionFilter !== 'all';
+
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <div className="flex items-center justify-between">
+    <div className={cn('flex flex-col gap-4', !embedded && 'p-4')}>
+      {!embedded && (
         <div>
-          <h2 className="font-mono text-sm text-ink-primary font-semibold">
-            Real-Time Activity & Payload Stream
+          <h2 className="text-sm text-ink-primary font-semibold">
+            Your Agent Activity
           </h2>
           <p className="font-sans text-xs text-ink-secondary">
-            Live stream of tool executions, argument payloads, latency traces, and governance decisions across the fleet.
+            Tool calls from agents you registered, with full request and response payloads for debugging.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {/* Bound to the real /ws/activity socket state — not a hardcoded pulse */}
-          <span
-            className={cn(
-              'flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[11px] font-semibold',
-              isStreamConnected
-                ? 'border-signal-healthy/20 bg-signal-healthy/10 text-signal-healthy'
-                : 'border-signal-caution/20 bg-signal-caution/10 text-signal-caution'
-            )}
-          >
-            <span
-              className={cn(
-                'inline-block h-1.5 w-1.5 animate-pulse rounded-full',
-                isStreamConnected ? 'bg-signal-healthy' : 'bg-signal-caution'
-              )}
-            />
-            {isStreamConnected ? 'Live Pulse · Stream Active' : 'Stream Disconnected · Polling'}
-          </span>
-        </div>
-      </div>
+      )}
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
@@ -98,14 +88,14 @@ export function ActivityView({
             placeholder="Search agent, action, or reason…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="border-white/[0.06] bg-white/[0.02] pl-9 font-mono text-sm placeholder:text-ink-secondary/50"
+            className="border-white/[0.08] bg-white/[0.02] pl-9 font-mono text-xs placeholder:text-ink-secondary/50"
           />
         </div>
         <Select value={classFilter} onValueChange={setClassFilter}>
-          <SelectTrigger className="w-[180px] border-white/[0.06] bg-white/[0.02] font-mono text-xs">
+          <SelectTrigger className="w-[180px] border-white/[0.08] bg-white/[0.02] font-mono text-xs">
             <SelectValue placeholder="Class" />
           </SelectTrigger>
-          <SelectContent className="border-border bg-slate-900 text-white">
+          <SelectContent className="border-white/[0.08] bg-[#0b1018] text-ink-primary font-mono text-xs">
             <SelectItem value="all">All classes</SelectItem>
             {classes.map((c) => (
               <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
@@ -113,10 +103,10 @@ export function ActivityView({
           </SelectContent>
         </Select>
         <Select value={decisionFilter} onValueChange={setDecisionFilter}>
-          <SelectTrigger className="w-[120px] border-white/[0.06] bg-white/[0.02] font-mono text-xs">
+          <SelectTrigger className="w-[130px] border-white/[0.08] bg-white/[0.02] font-mono text-xs">
             <SelectValue placeholder="Decision" />
           </SelectTrigger>
-          <SelectContent className="border-border bg-slate-900 text-white">
+          <SelectContent className="border-white/[0.08] bg-[#0b1018] text-ink-primary font-mono text-xs">
             <SelectItem value="all">All</SelectItem>
             <SelectItem value="allow">Allow</SelectItem>
             <SelectItem value="deny">Deny</SelectItem>
@@ -139,7 +129,7 @@ export function ActivityView({
                 <span className="h-3 w-16 rounded bg-white/[0.06]" />
               </div>
             ))}
-            <p className="pt-2 text-center text-[11px] text-ink-secondary/60">Connecting to live stream…</p>
+            <p className="pt-2 text-center text-[11px] text-ink-secondary/60">Loading activity…</p>
           </div>
         )}
         {!(loading && activityFeed.length === 0) && (
@@ -193,8 +183,8 @@ export function ActivityView({
                   >
                     {evt.decision}
                   </span>
-                  <span className="shrink-0 text-xs text-ink-secondary tabular">
-                    {latency}ms
+                  <span className="shrink-0 font-mono text-xs text-ink-secondary tabular">
+                    {typeof latency === 'number' ? `${Math.round(latency)}ms` : '—'}
                   </span>
                 </div>
 
@@ -215,8 +205,8 @@ export function ActivityView({
                       </div>
                       <div>
                         <span className="text-ink-secondary">Latency Breakdown: </span>
-                        <span className="text-ink-primary font-medium">
-                          Total: {latency}ms (Gateway Overhead: {overhead !== null ? `${overhead}ms` : '—'})
+                        <span className="text-ink-primary font-medium tabular">
+                          Total: {typeof latency === 'number' ? `${Math.round(latency)}ms` : '—'} (Gateway Overhead: {overhead !== null ? `${Math.round(overhead)}ms` : '—'})
                         </span>
                       </div>
                     </div>
@@ -229,7 +219,7 @@ export function ActivityView({
                             Input Argument Payload
                           </span>
                         </div>
-                        <pre className="h-[130px] overflow-auto border border-white/[0.06] bg-slate-950 p-2 font-mono text-[11px] text-ink-primary rounded">
+                        <pre className="h-[130px] overflow-auto border border-white/[0.08] bg-bg-deep/80 p-2.5 font-mono text-[11px] text-ink-primary rounded-lg">
                           {JSON.stringify(evt.params || {}, null, 2)}
                         </pre>
                       </div>
@@ -241,7 +231,7 @@ export function ActivityView({
                             Tool Execution Response Payload
                           </span>
                         </div>
-                        <pre className="h-[130px] overflow-auto border border-white/[0.06] bg-slate-950 p-2 font-mono text-[11px] text-emerald-300 rounded">
+                        <pre className="h-[130px] overflow-auto border border-white/[0.08] bg-bg-deep/80 p-2.5 font-mono text-[11px] text-emerald-300 rounded-lg">
                           {(() => {
                             const respData = evt.responseData || evt.response_data || (evt as any).result;
                             if (respData) {
@@ -291,9 +281,44 @@ export function ActivityView({
             );
           })}
 
-          {filtered.length === 0 && (
-            <div className="p-8 text-center font-mono text-xs text-ink-secondary">
-              No activity matches the current filters.
+          {filtered.length === 0 && !isFilterActive && (
+            <div className="flex flex-col items-center gap-3 p-10 text-center">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.04]">
+                <Bot className="h-5 w-5 text-ink-secondary" />
+              </div>
+              <div>
+                <p className="text-sm text-ink-primary font-medium">No agent activity yet</p>
+                <p className="mt-1 max-w-sm text-xs text-ink-secondary">
+                  Tool calls from agents you registered show up here in real time.
+                </p>
+              </div>
+              {onNavigate && (
+                <button
+                  onClick={() => onNavigate('agents')}
+                  className="rounded-lg border border-accent/30 bg-accent/10 px-3.5 py-1.5 font-mono text-xs text-accent transition-colors hover:bg-accent/20 cursor-pointer"
+                >
+                  Register an agent
+                </button>
+              )}
+            </div>
+          )}
+
+          {filtered.length === 0 && isFilterActive && (
+            <div className="flex flex-col items-center gap-2.5 p-8 text-center">
+              <p className="font-mono text-xs text-ink-secondary">
+                No activity matches the current filters.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setClassFilter('all');
+                  setDecisionFilter('all');
+                }}
+                className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1 font-mono text-xs text-ink-primary hover:bg-white/[0.08] transition-colors cursor-pointer"
+              >
+                Clear filters
+              </button>
             </div>
           )}
         </div>

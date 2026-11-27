@@ -10,8 +10,28 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+MAX_OPENAPI_SPEC_BYTES = 2_000_000
+
+
+def _load_yaml_no_aliases(spec_text: str) -> Any:
+    import yaml
+
+    class _NoAliasSafeLoader(yaml.SafeLoader):
+        pass
+
+    def _reject_alias(self, *args, **kwargs):
+        raise yaml.YAMLError("YAML aliases/anchors are not permitted in OpenAPI specs")
+
+    _NoAliasSafeLoader.add_constructor(None, _reject_alias)
+    if re.search(r"(?:^|[\s,\[:{])\*[A-Za-z0-9_-]+", spec_text):
+        raise ValueError("YAML aliases are not permitted in OpenAPI specs")
+    return yaml.load(spec_text, Loader=_NoAliasSafeLoader)
+
+
 def parse_openapi_spec(spec_text: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Parse JSON or YAML OpenAPI spec and extract operations into candidate MCP tool definitions."""
+    if not isinstance(spec_text, str) or len(spec_text.encode("utf-8")) > MAX_OPENAPI_SPEC_BYTES:
+        raise ValueError(f"OpenAPI spec exceeds maximum size of {MAX_OPENAPI_SPEC_BYTES} bytes")
     spec_data: dict[str, Any] = {}
     try:
         spec_data = json.loads(spec_text)
@@ -20,13 +40,14 @@ def parse_openapi_spec(spec_text: str) -> tuple[dict[str, Any], list[dict[str, A
         # an empty spec so the caller marks the connection 'error' rather than
         # silently importing zero tools.
         try:
-            import yaml
-            parsed = yaml.safe_load(spec_text)
+            parsed = _load_yaml_no_aliases(spec_text)
             if isinstance(parsed, dict):
                 spec_data = parsed
             else:
                 logger.warning("OpenAPI YAML parsed to non-dict (%s); treating as empty", type(parsed))
                 spec_data = {"openapi": "3.0.0", "info": {"title": "Imported Spec"}, "paths": {}}
+        except ValueError:
+            raise
         except Exception as yaml_err:
             logger.warning("failed to parse OpenAPI spec as JSON or YAML: %s", yaml_err)
             spec_data = {"openapi": "3.0.0", "info": {"title": "Imported Spec"}, "paths": {}}

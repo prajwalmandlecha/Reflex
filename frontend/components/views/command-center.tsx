@@ -4,10 +4,9 @@ import { cn } from '@/lib/utils';
 import { FleetMonitor } from '@/components/gov/fleet-monitor';
 import { Panel, StatTile } from '@/components/gov/panel';
 import { StatusBadge } from '@/components/gov/status-badge';
-import { SpendBar } from '@/components/gov/spend-bar';
 
-import { formatCurrency, formatNumber, formatRelative } from '@/lib/format';
-import type { AgentInstance, AgentClass, AlertItem, ActivityEvent, FleetStatus, SpendSummary } from '@/lib/types';
+import { formatNumber, formatRelative } from '@/lib/format';
+import type { AgentInstance, AgentClass, AlertItem, ActivityEvent, FleetStatus } from '@/lib/types';
 import { ArrowRight, AlertTriangle, ShieldAlert, ScrollText } from 'lucide-react';
 
 // A row older than this is historical, not live — dim it and say so honestly
@@ -37,50 +36,15 @@ const alertColor: Record<string, string> = {
   deny: 'text-signal-caution',
 };
 
-// Extract the largest class-scope daily shared cap (cents) for a class, if any
-// are configured. Constraints are keyed by tool name; each rule can be an
-// object or an array of objects:
-// { "bk-transfer": { "shared_caps": [{param, scope, window, limit_cents}] } }
-function classDailyCapCents(cls: AgentClass): number {
-  const constraints = (cls.defaultConstraints || {}) as Record<string, unknown>;
-  let cap = 0;
-  for (const toolRules of Object.values(constraints)) {
-    const rules = Array.isArray(toolRules)
-      ? toolRules
-      : toolRules && typeof toolRules === 'object'
-        ? [toolRules]
-        : [];
-    for (const rule of rules) {
-      const shared = (rule as any)?.shared_caps;
-      if (!Array.isArray(shared)) continue;
-      for (const sc of shared) {
-        if (
-          sc &&
-          typeof sc === 'object' &&
-          (sc as any).scope === 'class' &&
-          (sc as any).window === 'daily' &&
-          typeof (sc as any).limit_cents === 'number'
-        ) {
-          cap = Math.max(cap, (sc as any).limit_cents as number);
-        }
-      }
-    }
-  }
-  return cap;
-}
-
 export function CommandCenterView({
   instances,
   classes,
   alerts,
   activityFeed,
   fleetStatus,
-  fleetSpend,
-  spend,
+  callsToday,
   denialsLastHour,
   onAgentClick,
-  onNavigateAgents,
-  onNavigatePolicies,
   onNavigateAudit,
 }: {
   instances: AgentInstance[];
@@ -88,34 +52,28 @@ export function CommandCenterView({
   alerts: AlertItem[];
   activityFeed: ActivityEvent[];
   fleetStatus: FleetStatus;
-  fleetSpend?: { spent: number; cap: number };
-  spend?: SpendSummary | null;
+  callsToday: number;
   denialsLastHour: number;
   onAgentClick: (id: string) => void;
-  onNavigateAgents: (filter: { classId?: string; status?: string }) => void;
-  onNavigatePolicies: () => void;
-  onNavigateAudit: () => void;
+  onNavigateAudit?: () => void;
 }) {
   const recentActivity = activityFeed.slice(0, 8);
   const isRecentActivityStale = recentActivity.length > 0 && isStaleEvent(recentActivity[0]?.timestamp);
 
   return (
-    <div className="flex flex-col gap-4 p-5">
-      {/* Page header — one pattern across all views */}
-      <div className="flex items-baseline justify-between">
-        <div>
-          <h1 className="text-lg font-semibold text-ink-primary">Command Center</h1>
-          <p className="text-xs text-ink-secondary mt-0.5">
-            Live view of every governed call across the fleet
-          </p>
-        </div>
+    <div className="flex flex-col gap-4 p-4">
+      <div>
+        <h2 className="text-sm font-semibold text-ink-primary">Command Center</h2>
+        <p className="text-xs text-ink-secondary mt-0.5">
+          Live view of every governed call across the fleet
+        </p>
       </div>
-      {/* Summary tiles — "Active Fleet" lives in the header only; spend is live */}
+      {/* Summary tiles — "Active Fleet" lives in the header only */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatTile
-          label="Spend Today"
-          value={formatCurrency((spend?.total_cents ?? (fleetSpend?.spent || 0) * 100) / 100)}
-          sub="live · governed calls only"
+          label="Calls Today"
+          value={formatNumber(callsToday)}
+          sub="governed calls · 24h UTC"
           accent="accent"
         />
         <StatTile
@@ -137,7 +95,7 @@ export function CommandCenterView({
             fleetStatus === 'healthy'
               ? 'all systems nominal'
               : fleetStatus === 'stopped'
-                ? 'agents killed'
+                ? 'fleet halted · calls blocked'
                 : (() => {
                     const degraded = instances.filter((i) => i.degraded).length;
                     const revoked = instances.filter((i) => i.status === 'revoked').length;
@@ -159,8 +117,8 @@ export function CommandCenterView({
         onAgentClick={onAgentClick}
       />
 
-      {/* Alerts + Spend by class + Recent activity */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      {/* Alerts + Recent activity */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Recent alerts */}
         <Panel
           title="Recent Alerts"
@@ -208,78 +166,6 @@ export function CommandCenterView({
           </div>
         </Panel>
 
-        {/* Spend by class — LIVE actuals from the gateway's Redis spend counters */}
-        <Panel
-          title="Spend by Class"
-          action={
-            <button
-              onClick={onNavigatePolicies}
-              className="font-mono text-[11px] text-accent hover:underline"
-            >
-              Manage policies
-            </button>
-          }
-        >
-          <div className="flex flex-col">
-            {(!spend || spend.classes.length === 0) && (
-              <div className="px-4 py-6 text-center font-mono text-xs text-ink-secondary">
-                No spend recorded today — governed calls will appear here live.
-              </div>
-            )}
-            {spend?.classes.map((clsSpend) => {
-              const cls = classes.find((c) => c.id === clsSpend.class_id);
-              const clsInstances = instances.filter((i) => i.classId === clsSpend.class_id);
-              const activeCount = clsInstances.filter((i) => i.status === 'active').length;
-              const capCents = cls ? classDailyCapCents(cls) : 0;
-              const spentUsd = clsSpend.spend_today_cents / 100;
-              return (
-                <div
-                  key={clsSpend.class_id}
-                  className="border-b border-white/5 px-4 py-3 last:border-0 transition-colors hover:bg-white/[0.02]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      onClick={() => onNavigateAgents({ classId: clsSpend.class_id })}
-                      className="font-mono text-xs text-ink-primary hover:text-accent font-semibold"
-                    >
-                      {clsSpend.class_name}
-                    </button>
-                    <span className="shrink-0 font-mono text-xs tabular text-ink-primary">
-                      {formatCurrency(spentUsd)}
-                      {capCents > 0 && (
-                        <span className="text-ink-secondary"> / {formatCurrency(capCents / 100)}</span>
-                      )}
-                    </span>
-                  </div>
-                  {capCents > 0 && (
-                    <SpendBar used={clsSpend.spend_today_cents} cap={capCents} className="mt-1.5" />
-                  )}
-                  <div className="mt-1 flex items-center gap-2 text-xs text-ink-secondary">
-                    <span>{activeCount}/{clsInstances.length} active</span>
-                    <span>·</span>
-                    {clsSpend.tools.length > 0 ? (
-                      <span className="truncate">
-                        top: {clsSpend.tools[0].tool}.{clsSpend.tools[0].param}{' '}
-                        {formatCurrency(clsSpend.tools[0].cents / 100)}
-                      </span>
-                    ) : (
-                      <span>no spend yet today</span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            {spend && spend.total_cents > 0 && (
-              <div className="flex items-center justify-between border-t border-white/[0.06] px-4 py-2.5 font-mono text-[11px]">
-                <span className="text-ink-secondary">Fleet total today</span>
-                <span className="tabular font-semibold text-ink-primary">
-                  {formatCurrency(spend.total_cents / 100)}
-                </span>
-              </div>
-            )}
-          </div>
-        </Panel>
-
         {/* Recent activity — DB-backed history; recency is labeled honestly */}
         <Panel
           title="Recent Activity"
@@ -296,12 +182,14 @@ export function CommandCenterView({
                   last event {formatRelative(recentActivity[0]?.timestamp)}
                 </span>
               )}
-              <button
-                onClick={() => onNavigateAudit()}
-                className="flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
-              >
-                Audit log <ArrowRight className="h-3 w-3" />
-              </button>
+              {onNavigateAudit && (
+                <button
+                  onClick={() => onNavigateAudit()}
+                  className="flex items-center gap-1 font-mono text-[11px] text-accent hover:underline cursor-pointer"
+                >
+                  Audit log <ArrowRight className="h-3 w-3" />
+                </button>
+              )}
             </div>
           }
         >
@@ -318,7 +206,7 @@ export function CommandCenterView({
                   key={evt.id}
                   className={cn(
                     'flex items-center gap-3 border-b border-white/5 px-4 py-2 last:border-0 transition-colors hover:bg-white/[0.02]',
-                    stale && 'opacity-50',
+                    stale && 'opacity-80',
                   )}
                   title={stale ? 'Historical entry — no recent live traffic' : undefined}
                 >
@@ -328,9 +216,14 @@ export function CommandCenterView({
                       evt.decision === 'allow' ? 'bg-signal-healthy' : 'bg-signal-stopped'
                     )}
                   />
-                  <span className="shrink-0 text-xs text-ink-secondary" title={evt.agentId}>
+                  <button
+                    type="button"
+                    onClick={() => evt.agentId && onAgentClick(evt.agentId)}
+                    className="shrink-0 font-mono text-xs text-ink-secondary hover:text-accent transition-colors cursor-pointer"
+                    title={evt.agentId}
+                  >
                     {evt.agentId}
-                  </span>
+                  </button>
                   <span className="flex-1 truncate font-mono text-xs text-ink-primary" title={evt.action}>
                     {evt.action}
                   </span>

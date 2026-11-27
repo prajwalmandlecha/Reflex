@@ -660,7 +660,7 @@ const authorizeHTML = `<!DOCTYPE html>
 
       {{if .LoggedInUser}}
       <div class="user-card">
-        <div class="user-avatar">👤</div>
+        <div class="user-avatar" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
         <div style="flex: 1;">
           <div class="user-name">Signed in as <strong>{{.LoggedInUser}}</strong></div>
           <div class="user-sub"><span class="role-pill">{{.UserRole}}</span> &middot; Active Session</div>
@@ -719,11 +719,10 @@ func (s *Server) extractSessionUser(r *http.Request) (string, string, bool) {
 
 	claims, err := s.jwtMgr.ValidateUserSession(tokenStr)
 	if err == nil && claims != nil && claims.Email != "" {
-		role := claims.Role
-		if role == "" {
-			role = "operator"
+		switch claims.Role {
+		case "admin", "operator", "auditor":
+			return claims.Email, claims.Role, true
 		}
-		return claims.Email, role, true
 	}
 	return "", "", false
 }
@@ -841,6 +840,12 @@ func (s *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 	_ = tmpl.Execute(w, data)
 }
 
+// roleCanMintAgentToken mirrors the backend's instances:mint_token permission:
+// admin and operator may mint agent credentials, auditor may not.
+func roleCanMintAgentToken(role string) bool {
+	return role == "admin" || role == "operator"
+}
+
 func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		sendOAuthError(w, http.StatusBadRequest, "invalid_request", "failed to parse form")
@@ -890,12 +895,14 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 
 	// Check if caller already has an active session cookie / token
 	var email string
-	if loggedIn, _, ok := s.extractSessionUser(r); ok && loggedIn != "" {
+	var userRole string
+	if loggedIn, role, ok := s.extractSessionUser(r); ok && loggedIn != "" {
 		email = loggedIn
+		userRole = role
 	} else {
 		email = strings.TrimSpace(r.FormValue("email"))
 		password := strings.TrimSpace(r.FormValue("password"))
-		authenticated, _, err := s.authenticateUser(r.Context(), email, password)
+		authenticated, role, err := s.authenticateUser(r.Context(), email, password)
 		if !authenticated || err != nil {
 			client, _ := s.store.GetClient(r.Context(), clientID)
 			clientName := clientID
@@ -920,6 +927,17 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		userRole = role
+	}
+
+	// Authorisation, not just authentication: minting an agent credential is a
+	// privileged action. Without this check any dashboard login — including the
+	// read-only auditor role — could exchange its password for a fully scoped
+	// agent token bound to an arbitrary instance id, bypassing the backend's
+	// instances:mint_token permission.
+	if !roleCanMintAgentToken(userRole) {
+		sendOAuthError(w, http.StatusForbidden, "access_denied", "user is not permitted to mint agent tokens")
+		return
 	}
 
 	if agentID == "" {
@@ -927,13 +945,18 @@ func (s *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Look up the actual class_id for the selected agent instance from database,
-	// rather than stamping the human operator's role into AgentKind.
+	// rather than stamping the human operator's role into AgentKind. A requested
+	// instance that does not exist is rejected rather than silently downgraded
+	// to a custom agent, so a token can never be minted for a phantom identity.
 	agentKind := "custom"
 	classID := ""
 	if s.pool != nil && agentID != "" && agentID != "custom-agent" {
 		var dbClass string
-		err := s.pool.QueryRow(r.Context(), `SELECT class_id FROM agent_instances WHERE id = $1`, agentID).Scan(&dbClass)
-		if err == nil && dbClass != "" {
+		if err := s.pool.QueryRow(r.Context(), `SELECT class_id FROM agent_instances WHERE id = $1`, agentID).Scan(&dbClass); err != nil {
+			sendOAuthError(w, http.StatusBadRequest, "invalid_request", "unknown agent_id")
+			return
+		}
+		if dbClass != "" {
 			agentKind = dbClass
 			classID = dbClass
 		}
@@ -1018,15 +1041,15 @@ func (s *Server) authenticateUser(ctx context.Context, email, password string) (
 	if os.Getenv("AGP_ENV") == "dev" {
 		switch email {
 		case "admin@reflex.local":
-			if password == "admin123" {
+			if password == "AdminPass123!" {
 				return true, "admin", nil
 			}
 		case "operator@reflex.local":
-			if password == "operator123" {
+			if password == "OperatorPass123!" {
 				return true, "operator", nil
 			}
 		case "auditor@reflex.local":
-			if password == "auditor123" {
+			if password == "AuditorPass123!" {
 				return true, "auditor", nil
 			}
 		}
@@ -1131,7 +1154,7 @@ func (s *Server) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Req
 	}
 
 	// Verify client_id matches
-	if req.ClientID != "" && req.ClientID != record.ClientID {
+	if req.ClientID == "" || req.ClientID != record.ClientID {
 		sendOAuthError(w, http.StatusUnauthorized, "invalid_client", "client_id mismatch")
 		return
 	}
@@ -1140,6 +1163,10 @@ func (s *Server) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Req
 	client, err := s.store.GetClient(r.Context(), record.ClientID)
 	if err != nil {
 		sendOAuthError(w, http.StatusUnauthorized, "invalid_client", "client not found")
+		return
+	}
+	if client.ClientSecretHash != "" && !s.store.VerifyClientSecret(client, req.ClientSecret) {
+		sendOAuthError(w, http.StatusUnauthorized, "invalid_client", "invalid client_secret")
 		return
 	}
 	authorized := false
@@ -1268,31 +1295,12 @@ func (s *Server) handleClientCredentialsGrant(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Generate and persist Refresh Token
-	refreshToken := generateRandomToken("agp_rt_", 32)
-	refreshRecord := &RefreshTokenRecord{
-		ClientID:      client.ClientID,
-		AgentID:       agentID,
-		AgentKind:     agentKind,
-		PolicyVersion: 1,
-		ClassID:       client.ClassID,
-		Scope:         "mcp",
-		CreatedAt:     time.Now().UTC(),
-		ExpiresAt:     time.Now().UTC().Add(s.refreshTokenTTL),
-	}
-
-	if err := s.store.SaveRefreshToken(r.Context(), refreshToken, refreshRecord, s.refreshTokenTTL); err != nil {
-		s.logger.Error("failed to save refresh token", "error", err)
-		sendOAuthError(w, http.StatusInternalServerError, "server_error", "failed to save refresh token")
-		return
-	}
-
+	// OAuth 2.1 §4.4: client_credentials grant MUST NOT issue a refresh token.
 	resp := TokenResponse{
-		AccessToken:  accessToken,
-		TokenType:    "Bearer",
-		ExpiresIn:    int64(s.accessTokenTTL.Seconds()),
-		RefreshToken: refreshToken,
-		Scope:        "mcp",
+		AccessToken: accessToken,
+		TokenType:   "Bearer",
+		ExpiresIn:   int64(s.accessTokenTTL.Seconds()),
+		Scope:       "mcp",
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -1309,16 +1317,33 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// Single-use rotation: consume the old refresh token immediately.
-	record, err := s.store.ConsumeRefreshToken(r.Context(), req.RefreshToken)
+	// Authenticate client BEFORE consuming the refresh token so unauthenticated callers
+	// cannot burn another client's token or exchange a leaked token without client_secret.
+	peekRecord, err := s.store.GetRefreshToken(r.Context(), req.RefreshToken)
 	if err != nil {
 		sendOAuthError(w, http.StatusBadRequest, "invalid_grant", "refresh token invalid or expired")
 		return
 	}
-
-	// If client credentials are provided, verify they match the refresh token record.
-	if req.ClientID != "" && req.ClientID != record.ClientID {
+	if req.ClientID != "" && req.ClientID != peekRecord.ClientID {
 		sendOAuthError(w, http.StatusUnauthorized, "invalid_client", "client_id does not match refresh token")
+		return
+	}
+	client, err := s.store.GetClient(r.Context(), peekRecord.ClientID)
+	if err != nil {
+		sendOAuthError(w, http.StatusUnauthorized, "invalid_client", "client not found")
+		return
+	}
+	if client.ClientSecretHash != "" {
+		if req.ClientID == "" || req.ClientID != peekRecord.ClientID || !s.store.VerifyClientSecret(client, req.ClientSecret) {
+			sendOAuthError(w, http.StatusUnauthorized, "invalid_client", "invalid client_secret")
+			return
+		}
+	}
+
+	// Single-use rotation: consume the old refresh token atomically.
+	record, err := s.store.ConsumeRefreshToken(r.Context(), req.RefreshToken)
+	if err != nil {
+		sendOAuthError(w, http.StatusBadRequest, "invalid_grant", "refresh token invalid or expired")
 		return
 	}
 

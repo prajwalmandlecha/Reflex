@@ -19,6 +19,7 @@ __pycache__/
 *.pyc
 *.pyo
 .venv/
+.python3.12/
 env/
 venv/
 
@@ -31,3 +32,9 @@ tmp/
 .env
 scripts/agent_tokens.json
 .zcode/
+
+# Local tool artifacts
+.mimosa/
+.zc-iso/
+.zc-tmp/
+.tmp-rego/

@@ -188,18 +188,14 @@ func (p *MCPProxy) handleOpenAPIRequest(
 		}
 
 		filteredTools := []adapter.MCPTool{}
-		if len(allowedTools) > 0 {
-			allowedSet := make(map[string]bool)
-			for _, t := range allowedTools {
-				allowedSet[t] = true
+		allowedSet := make(map[string]bool, len(allowedTools))
+		for _, t := range allowedTools {
+			allowedSet[t] = true
+		}
+		for _, t := range tools {
+			if allowedSet[t.Name] {
+				filteredTools = append(filteredTools, t)
 			}
-			for _, t := range tools {
-				if allowedSet[t.Name] {
-					filteredTools = append(filteredTools, t)
-				}
-			}
-		} else {
-			filteredTools = tools
 		}
 
 		res := map[string]any{
@@ -415,11 +411,11 @@ func (p *MCPProxy) handleAggregatedToolsList(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	// 4. Filter by allowed tools
+	// 4. Filter by allowed tools (empty whitelist exposes no tools, matching OPA Rule 1)
 	var filtered []any
 	for _, entry := range seenNames {
 		name, _ := entry.item["name"].(string)
-		if len(allowedTools) == 0 || allowedSet[name] {
+		if allowedSet[name] {
 			filtered = append(filtered, entry.item)
 		}
 	}
@@ -594,6 +590,9 @@ func (p *MCPProxy) fetchListFromTarget(r *http.Request, connID, targetURL string
 	}
 	outReq.Header.Set("Content-Type", "application/json")
 	outReq.Header.Set("Accept", "application/json, text/event-stream")
+	if connID != "" {
+		injectDownstreamAuth(outReq, p.authForConnection(connID))
+	}
 	if sessID := p.getOrCreateDownstreamSession(r.Context(), connID, targetURL); sessID != "" {
 		outReq.Header.Set("Mcp-Session-Id", sessID)
 	}

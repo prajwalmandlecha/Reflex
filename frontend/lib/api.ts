@@ -12,6 +12,7 @@ import type {
   FleetCaps,
   SpendSummary,
   FleetRateLimits,
+  VisualRule,
   GuardrailManifest,
   GuardrailVersion,
   GuardrailDiff,
@@ -106,6 +107,8 @@ export const api = {
       allowedTools: c.default_allowed_tools || c.allowedTools || [],
       defaultAllowedTools: c.default_allowed_tools || [],
       defaultConstraints: c.default_constraints || c.defaultConstraints || {},
+      default_rules: c.default_rules || c.defaultRules || [],
+      defaultRules: c.default_rules || c.defaultRules || [],
       instanceCount: c.instance_count ?? 0,
       status: c.status || "active",
       created_at: c.created_at,
@@ -254,6 +257,9 @@ export const api = {
       name: t.name,
       description: t.description || "",
       exposed: t.exposed,
+      sensitive_response: Boolean(t.sensitive_response),
+      redact_request_keys: Array.isArray(t.redact_request_keys) ? t.redact_request_keys : [],
+      redact_response_keys: Array.isArray(t.redact_response_keys) ? t.redact_response_keys : [],
       input_schema: t.input_schema || {},
       bank_connection_id: t.bank_connection_id,
     }));
@@ -462,6 +468,8 @@ export const api = {
       response_data: a.response_data || a.responseData || a.result || null,
       decision: a.decision,
       denyStage: a.deny_stage || a.denyStage || "",
+      deny_rule: a.deny_rule || a.denyRule || "",
+      deny_ref: a.deny_ref || a.denyRef || "",
       reason: a.reason || "",
       latencyMs: a.total_latency_ms || a.totalLatencyMs || 0,
       totalLatencyMs: a.total_latency_ms || a.totalLatencyMs || 0,
@@ -524,8 +532,9 @@ export const api = {
   async getFleetCaps(): Promise<{
     caps: FleetCaps;
     rate_limits: FleetRateLimits;
+    fleet_rules?: VisualRule[];
   }> {
-    return request<{ caps: FleetCaps; rate_limits: FleetRateLimits }>(
+    return request<{ caps: FleetCaps; rate_limits: FleetRateLimits; fleet_rules?: VisualRule[] }>(
       "/api/v1/fleet-caps",
     );
   },
@@ -533,12 +542,13 @@ export const api = {
   async updateFleetCaps(
     caps: FleetCaps,
     rate_limits: FleetRateLimits,
-  ): Promise<{ caps: FleetCaps; rate_limits: FleetRateLimits }> {
-    return request<{ caps: FleetCaps; rate_limits: FleetRateLimits }>(
+    fleet_rules?: VisualRule[],
+  ): Promise<{ caps: FleetCaps; rate_limits: FleetRateLimits; fleet_rules?: VisualRule[] }> {
+    return request<{ caps: FleetCaps; rate_limits: FleetRateLimits; fleet_rules?: VisualRule[] }>(
       "/api/v1/fleet-caps",
       {
         method: "PUT",
-        body: JSON.stringify({ caps, rate_limits }),
+        body: JSON.stringify({ caps, rate_limits, fleet_rules: fleet_rules || [] }),
       },
     );
   },
@@ -662,7 +672,7 @@ export const api = {
   async exportGuardrail(
     scope: string,
     targetId?: string,
-    format: "yaml" | "json" = "yaml"
+    format: "yaml" | "json" = "json"
   ): Promise<string | GuardrailManifest> {
     const token =
       typeof window !== "undefined"

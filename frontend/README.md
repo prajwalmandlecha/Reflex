@@ -1,11 +1,11 @@
 # Reflex Control Center UI
 
-[![Next.js](https://img.shields.io/badge/Next.js-14-black.svg)](https://nextjs.org)
+[![Next.js](https://img.shields.io/badge/Next.js-13.5-black.svg)](https://nextjs.org)
 [![React](https://img.shields.io/badge/React-18-blue.svg)](https://react.dev)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-38bdf8.svg)](https://tailwindcss.com)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue.svg)](https://typescriptlang.org)
 
-The **Reflex Control Center** is an enterprise-grade operator console built with Next.js 14, React 18, and Tailwind CSS. It provides financial security teams and platform operators with real-time observability, dynamic policy configuration, sub-millisecond emergency controls, and cryptographic audit verification.
+The **Reflex Control Center** is an enterprise-grade operator console built with Next.js 13.5, React 18, and Tailwind CSS. It provides financial security teams and platform operators with real-time observability, dynamic policy configuration, instant emergency controls (killswitch check ~61 µs; see the root README's Measured Performance section), and cryptographic audit verification.
 
 ---
 
@@ -42,17 +42,19 @@ frontend/
 ├── components/
 │   ├── views/                  <-- Main operator dashboard views:
 │   │   ├── command-center.tsx  <-- Overview stats, active fleet cards, live event feed
-│   │   ├── agent-classes.tsx   <-- Agent Profile definitions, whitelists, spend caps
+│   │   ├── agent-classes.tsx   <-- Agent Profile definitions, whitelists, rule builder
 │   │   ├── agents.tsx          <-- Deployed agent bot instances & revocation status
-│   │   ├── policies.tsx        <-- Visual policy condition builder & OPA code preview
+│   │   ├── fleet-caps.tsx      <-- Global Fleet Defaults (caps, rate limits, rules)
 │   │   ├── audit-log.tsx       <-- Cryptographic SHA-256 audit ledger & verifier
 │   │   ├── bank-connections.tsx<-- Downstream MCP server endpoints & OpenAPI import
 │   │   ├── emergency-stop.tsx  <-- Fleet-wide emergency stop panic button panel
-│   │   ├── performance.tsx    <-- Real-time latency percentiles & decision distribution
-│   │   ├── activity.tsx       <-- Real-time WebSocket event stream log viewer
-│   │   └── settings.tsx       <-- Gateway settings & configuration options
+│   │   ├── performance.tsx     <-- Real-time latency percentiles & decision distribution
+│   │   ├── activity.tsx        <-- Real-time WebSocket event stream log viewer
+│   │   ├── users.tsx           <-- RBAC user management & password resets
+│   │   └── settings.tsx        <-- Gateway settings & configuration options
 │   │
 │   ├── gov/                    <-- Shared governance widgets & status badges
+│   ├── guardrails/             <-- Guardrail import, preview, Rego & version drawers
 │   └── ui/                     <-- Reusable UI components (buttons, dialogs, cards)
 │
 ├── lib/                        <-- API client utilities, WebSocket manager, type definitions
@@ -82,7 +84,7 @@ The UI will be accessible at `http://localhost:3000`.
 
 ## ⚡ WebSocket Telemetry Integration
 
-The Control Center automatically establishes a persistent WebSocket connection to the backend telemetry stream (`ws://localhost:8000/ws/telemetry`). 
+The Control Center automatically establishes persistent WebSocket connections to the backend streams (`/ws/activity`, `/ws/metrics`, `/ws/alerts`, `/ws/fleet`). 
 
 Incoming events automatically update:
 1. **Live Activity Stream**: Real-time ticker of tool calls, approvals, OPA blocks, and spend violations.

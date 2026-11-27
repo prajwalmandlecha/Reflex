@@ -3,7 +3,6 @@
 import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import { StatusBadge } from '@/components/gov/status-badge';
-import { formatCurrency } from '@/lib/format';
 import type { AgentInstance, AgentClass, ActivityEvent } from '@/lib/types';
 import {
   ResponsiveContainer,
@@ -54,6 +53,11 @@ export function FleetMonitor({
   }, [activityFeed]);
 
 
+  const classMap = useMemo(
+    () => new Map(classes.map((c) => [c.id, c.name])),
+    [classes]
+  );
+
   const activeCount = instances.filter((i) => i.status === 'active').length;
   const revokedCount = instances.filter((i) => i.status === 'revoked').length;
   const killedCount = instances.filter((i) => i.status === 'killed').length;
@@ -63,7 +67,7 @@ export function FleetMonitor({
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
       {/* Throughput chart */}
-      <div className="glass glass-edge relative overflow-hidden rounded-2xl p-5 lg:col-span-2">
+      <div className="glass glass-edge relative overflow-hidden rounded-xl p-5 lg:col-span-2">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent/10">
@@ -114,8 +118,14 @@ export function FleetMonitor({
                 }}
                 labelStyle={{ color: '#8B96A3' }}
               />
-              <Area type="monotone" dataKey="allow" stroke="#3DDC84" strokeWidth={1.5} fill="url(#grad-allow)" />
-              <Area type="monotone" dataKey="deny" stroke="#E5484D" strokeWidth={1.5} fill="url(#grad-deny)" />
+              {/* Only draw series when there is data — a zeroed series renders a
+                  flat red line that reads like an alert on an idle fleet. */}
+              {hasTraffic && (
+                <>
+                  <Area type="monotone" dataKey="allow" stroke="#3DDC84" strokeWidth={1.5} fill="url(#grad-allow)" />
+                  <Area type="monotone" dataKey="deny" stroke="#E5484D" strokeWidth={1.5} fill="url(#grad-deny)" />
+                </>
+              )}
             </AreaChart>
           </ResponsiveContainer>
           {/* Idle state: a flat zero line reads as broken — label it instead */}
@@ -138,25 +148,25 @@ export function FleetMonitor({
       <div className="flex flex-col gap-4">
         {/* Quick metrics */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
+            <div className="glass glass-edge relative flex flex-col gap-1 rounded-xl p-4">
               <div className="flex items-center gap-1.5">
                 <Zap className="h-3 w-3 text-signal-healthy" />
                 <span className="text-xs text-ink-secondary">Active</span>
               </div>
               <span className="font-mono text-xl text-signal-healthy tabular">{activeCount}</span>
             </div>
-            <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
+            <div className="glass glass-edge relative flex flex-col gap-1 rounded-xl p-4">
               <div className="flex items-center gap-1.5">
                 <AlertTriangle className="h-3 w-3 text-signal-caution" />
                 <span className="text-xs text-ink-secondary">Revoked</span>
               </div>
               <span className="font-mono text-xl text-signal-caution tabular">{revokedCount}</span>
             </div>
-            <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
+            <div className="glass glass-edge relative flex flex-col gap-1 rounded-xl p-4">
               <span className="text-xs text-ink-secondary">Killed</span>
               <span className="font-mono text-xl text-signal-stopped tabular">{killedCount}</span>
             </div>
-            <div className="glass glass-edge relative flex flex-col gap-1 rounded-2xl p-4">
+            <div className="glass glass-edge relative flex flex-col gap-1 rounded-xl p-4">
               <span className="text-xs text-ink-secondary">Degraded</span>
               <span className={cn('font-mono text-xl tabular', degradedCount > 0 ? 'text-signal-caution' : 'text-ink-secondary')}>
                 {degradedCount}
@@ -165,43 +175,51 @@ export function FleetMonitor({
           </div>
 
         {/* Agent grid */}
-        <div className="glass glass-edge relative flex flex-col rounded-2xl">
-          <div className="px-4 py-2.5">
+        <div className="glass glass-edge relative flex flex-col rounded-xl">
+          <div className="px-4 py-2.5 flex items-center justify-between">
             <h3 className="text-xs text-ink-secondary">
               Agent Grid
             </h3>
+            <span className="font-mono text-[11px] text-ink-secondary/70 tabular">{instances.length}</span>
           </div>
           <div className="max-h-[280px] overflow-auto px-3 pb-3">
-            <div className="space-y-1">
-              {instances.map((inst) => {
-                return (
-                  <button
-                    key={inst.id}
-                    onClick={() => onAgentClick?.(inst.id)}
-                    className={cn(
-                      'group flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-[background-color]',
-                      'hover:bg-white/5'
-                    )}
-                  >
-                    <StatusBadge status={inst.status} size="sm" />
-                    {inst.degraded && (
-                      <span
-                        title={`Unreachable tools: ${(inst.unreachableTools || []).join(', ') || 'unknown'}`}
-                        className="inline-flex items-center rounded-full border border-signal-caution/20 bg-signal-caution/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide text-signal-caution"
-                      >
-                        degraded
+            {instances.length === 0 ? (
+              <div className="px-2 py-6 text-center font-mono text-xs text-ink-secondary/70">
+                No agent instances registered yet.
+              </div>
+            ) : (
+              <div className="space-y-1">
+                {instances.map((inst) => {
+                  const classLabel = classMap.get(inst.classId) || inst.className || inst.classId;
+                  return (
+                    <button
+                      key={inst.id}
+                      onClick={() => onAgentClick?.(inst.id)}
+                      className={cn(
+                        'group flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-[background-color] cursor-pointer',
+                        'hover:bg-white/5'
+                      )}
+                    >
+                      <StatusBadge status={inst.status} size="sm" />
+                      {inst.degraded && (
+                        <span
+                          title={`Unreachable tools: ${(inst.unreachableTools || []).join(', ') || 'unknown'}`}
+                          className="inline-flex items-center rounded-full border border-signal-caution/20 bg-signal-caution/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide text-signal-caution"
+                        >
+                          degraded
+                        </span>
+                      )}
+                      <span className="flex-1 truncate font-mono text-[11px] text-ink-primary group-hover:text-accent">
+                        {inst.id}
                       </span>
-                    )}
-                    <span className="flex-1 truncate font-mono text-[11px] text-ink-primary group-hover:text-accent">
-                      {inst.id}
-                    </span>
-                    <span className="text-xs text-ink-secondary">
-                      {inst.classId}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span className="max-w-[110px] truncate text-xs text-ink-secondary" title={inst.classId}>
+                        {classLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </div>

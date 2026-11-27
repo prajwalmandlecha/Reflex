@@ -9,6 +9,8 @@ package constraints
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,14 +50,16 @@ type SharedRateLimit struct {
 // fixed-window boundary can't pass 2× max_calls. Each sub-bucket expires after
 // one full window, so only the last `window` of calls counts.
 func rateLimitEntries(keyPrefix, groupPrefix, scopeLabel, toolName string, maxCalls, winSec int64) []spend.Entry {
-	if maxCalls <= 0 {
+	if maxCalls <= 0 || winSec <= 0 {
 		return nil
 	}
-	const subBuckets = 10
-	subSec := winSec / subBuckets
-	if subSec < 1 {
-		subSec = 1
+	subBuckets := int64(10)
+	if winSec < subBuckets {
+		subBuckets = winSec
 	}
+	// Ceiling division prevents small/non-divisible windows (e.g. 15s) from
+	// silently shrinking to fewer seconds (e.g. 10s).
+	subSec := (winSec + subBuckets - 1) / subBuckets
 	nowBucket := time.Now().Unix() / subSec
 	group := fmt.Sprintf("%s:%s", groupPrefix, toolName)
 	var entries []spend.Entry
@@ -115,7 +119,7 @@ func (c *Checker) CounterEntries(cfg *configcache.AgentConfig, toolName string, 
 	// contribute to the same counter.
 	if srlVal, ok := toolConstraints["shared_rate_limits"]; ok {
 		if srlArr, ok := srlVal.([]any); ok {
-			for _, item := range srlArr {
+			for idx, item := range srlArr {
 				m, ok := item.(map[string]any)
 				if !ok {
 					continue
@@ -134,15 +138,15 @@ func (c *Checker) CounterEntries(cfg *configcache.AgentConfig, toolName string, 
 				}
 				if scope == "class" {
 					entries = append(entries, rateLimitEntries(
-						fmt.Sprintf("ratelimit:class:%s", cfg.ClassID),
-						fmt.Sprintf("ratelimit-group:class:%s", cfg.ClassID),
+						fmt.Sprintf("ratelimit:class:%s:%ds:%d", cfg.ClassID, winSec, idx),
+						fmt.Sprintf("ratelimit-group:class:%s:%ds:%d", cfg.ClassID, winSec, idx),
 						fmt.Sprintf("class '%s'", cfg.ClassID),
 						toolName, maxCalls, winSec,
 					)...)
 				} else {
 					entries = append(entries, rateLimitEntries(
-						"ratelimit:fleet",
-						"ratelimit-group:fleet",
+						fmt.Sprintf("ratelimit:fleet:%ds:%d", winSec, idx),
+						fmt.Sprintf("ratelimit-group:fleet:%ds:%d", winSec, idx),
 						"fleet",
 						toolName, maxCalls, winSec,
 					)...)
@@ -220,6 +224,86 @@ func (c *Checker) ParamRules(cfg *configcache.AgentConfig, toolName string) map[
 		}
 	}
 	return out
+}
+
+// CheckTimeWindow enforces the tool's allowed execution window (HH:MM UTC).
+//
+// Historically this lived only in the built-in Rego fallback module, which is
+// compiled solely when NO policy is active — so as soon as any policy existed,
+// a manifest's time_window silently stopped being enforced. Enforcing it here
+// makes the constraint hold regardless of which policies are loaded, and gives
+// it a structured deny reason at the constraint stage.
+//
+// start > end means an overnight window that wraps midnight. Returns nil when
+// the tool has no window configured or the window is malformed (fail-open for
+// an authoring error, surfaced by manifest validation instead).
+func (c *Checker) CheckTimeWindow(cfg *configcache.AgentConfig, toolName string, now time.Time) *deny.Reason {
+	tc := toolConstraintsFor(cfg, toolName)
+	if tc == nil {
+		return nil
+	}
+	raw, ok := tc["time_window"]
+	if !ok || raw == nil {
+		return nil
+	}
+	tw, ok := raw.(map[string]any)
+	if !ok {
+		return &deny.Reason{
+			Stage:   "constraint",
+			RuleID:  "invalid_time_window",
+			Ref:     toolName,
+			Message: fmt.Sprintf("action '%s' denied: invalid time_window configuration", toolName),
+		}
+	}
+	startS, _ := tw["start"].(string)
+	endS, _ := tw["end"].(string)
+	if startS == "" && endS == "" {
+		return nil
+	}
+	startMin, okS := parseHHMM(startS)
+	endMin, okE := parseHHMM(endS)
+	if startS == "" || endS == "" || !okS || !okE {
+		return &deny.Reason{
+			Stage:   "constraint",
+			RuleID:  "invalid_time_window",
+			Ref:     toolName,
+			Message: fmt.Sprintf("action '%s' denied: malformed time_window (%q - %q)", toolName, startS, endS),
+		}
+	}
+
+	utc := now.UTC()
+	cur := utc.Hour()*60 + utc.Minute()
+	var inside bool
+	if startMin <= endMin {
+		inside = cur >= startMin && cur < endMin
+	} else {
+		inside = cur >= startMin || cur < endMin // wraps midnight
+	}
+	if inside {
+		return nil
+	}
+	return &deny.Reason{
+		Stage:  "constraint",
+		RuleID: "outside_time_window",
+		Ref:    toolName,
+		Message: fmt.Sprintf(
+			"action '%s' denied: outside the allowed execution window %s–%s UTC (now %02d:%02d UTC)",
+			toolName, startS, endS, utc.Hour(), utc.Minute()),
+	}
+}
+
+// parseHHMM parses "HH:MM" into minutes since midnight.
+func parseHHMM(v string) (int, bool) {
+	parts := strings.Split(strings.TrimSpace(v), ":")
+	if len(parts) != 2 {
+		return 0, false
+	}
+	h, errH := strconv.Atoi(strings.TrimSpace(parts[0]))
+	m, errM := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if errH != nil || errM != nil || h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0, false
+	}
+	return h*60 + m, true
 }
 
 // CheckParamMax evaluates the stateless per-call parameter ceilings. For each
@@ -376,7 +460,7 @@ func (c *Checker) ParamCounterEntries(cfg *configcache.AgentConfig, toolName str
 				Amount:     cents,
 				Cap:        rule.DailyCents,
 				TTLSeconds: 172800,
-				Label:      fmt.Sprintf("daily cap exceeded for parameter '%s' on tool '%s' ($%.2f daily cap)", name, toolName, rule.DailyCents/100.0),
+				Label:      fmt.Sprintf("daily cap exceeded for parameter '%s' on tool '%s' (cap: %.2f/day)", name, toolName, rule.DailyCents/100.0),
 			})
 		}
 		if rule.HourlyCents > 0 {
@@ -386,7 +470,7 @@ func (c *Checker) ParamCounterEntries(cfg *configcache.AgentConfig, toolName str
 				Amount:     cents,
 				Cap:        rule.HourlyCents,
 				TTLSeconds: 172800,
-				Label:      fmt.Sprintf("hourly cap exceeded for parameter '%s' on tool '%s' ($%.2f hourly cap)", name, toolName, rule.HourlyCents/100.0),
+				Label:      fmt.Sprintf("hourly cap exceeded for parameter '%s' on tool '%s' (cap: %.2f/hour)", name, toolName, rule.HourlyCents/100.0),
 			})
 		}
 		if rule.MonthlyCents > 0 {
@@ -396,7 +480,7 @@ func (c *Checker) ParamCounterEntries(cfg *configcache.AgentConfig, toolName str
 				Amount:     cents,
 				Cap:        rule.MonthlyCents,
 				TTLSeconds: 5356800, // 62 days
-				Label:      fmt.Sprintf("monthly cap exceeded for parameter '%s' on tool '%s' ($%.2f monthly cap)", name, toolName, rule.MonthlyCents/100.0),
+				Label:      fmt.Sprintf("monthly cap exceeded for parameter '%s' on tool '%s' (cap: %.2f/month)", name, toolName, rule.MonthlyCents/100.0),
 			})
 		}
 	}
@@ -515,7 +599,7 @@ func (c *Checker) SharedCapEntries(cfg *configcache.AgentConfig, toolName string
 			Amount:     cents,
 			Cap:        sc.LimitCents,
 			TTLSeconds: ttl,
-			Label:      fmt.Sprintf("%s %s cap exceeded for parameter '%s' on tool '%s' ($%.2f %s cap across %s)", sc.Scope, sc.Window, sc.Param, toolName, sc.LimitCents/100.0, sc.Window, scopeLabel),
+			Label:      fmt.Sprintf("%s %s cap exceeded for parameter '%s' on tool '%s' (cap: %.2f/%s across %s)", sc.Scope, sc.Window, sc.Param, toolName, sc.LimitCents/100.0, sc.Window, scopeLabel),
 		})
 	}
 	return entries
@@ -539,9 +623,16 @@ func toFloat(val any) float64 {
 func toFloatOK(val any) (float64, bool) {
 	switch v := val.(type) {
 	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return 0, false
+		}
 		return v, true
 	case float32:
-		return float64(v), true
+		f := float64(v)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0, false
+		}
+		return f, true
 	case int:
 		return float64(v), true
 	case int64:
@@ -551,8 +642,7 @@ func toFloatOK(val any) (float64, bool) {
 		if s == "" {
 			return 0, false
 		}
-		var f float64
-		if _, err := fmt.Sscanf(s, "%f", &f); err == nil {
+		if f, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return f, true
 		}
 	}

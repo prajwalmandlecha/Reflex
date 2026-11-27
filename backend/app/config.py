@@ -5,9 +5,11 @@ from pydantic import model_validator
 
 
 class Settings(BaseSettings):
-    # Environment mode: "dev" allows built-in dev JWT secret; anything else
-    # requires an explicitly configured JWT_SECRET (fail-closed).
-    agp_env: str = "dev"
+    # Environment mode: "dev" allows the built-in dev JWT secret; anything else
+    # requires an explicitly configured JWT_SECRET (fail-closed). Defaults to
+    # "prod" so a deployment that forgets AGP_ENV fails closed instead of
+    # silently booting with a publicly-known secret.
+    agp_env: str = "prod"
 
     # Postgres
     database_url: str = "postgresql+asyncpg://agp:agp@localhost:5433/agp"

@@ -6,7 +6,7 @@ import httpx
 import logging
 
 from fastapi import APIRouter, Body, Depends
-from app.auth import get_current_user, log_system_action, require_permission
+from app.auth import log_system_action, require_permission
 from app.config import settings
 from app.database import get_pool
 from app.redis_client import get_redis
@@ -42,7 +42,7 @@ async def publish_fleet_event(event_type: str, target_id: str, reason: str = "")
 
 
 @router.get("/system-health")
-async def get_system_health(current_user: dict = Depends(get_current_user)):
+async def get_system_health(current_user: dict = Depends(require_permission("estop:read"))):
     """Live health probes for the governance engines — nothing here is asserted,
     every status comes from an actual round-trip."""
     db_ok = False
@@ -80,7 +80,7 @@ async def get_system_health(current_user: dict = Depends(get_current_user)):
 
 
 @router.get("/status")
-async def get_fleet_status(current_user: dict = Depends(get_current_user)):
+async def get_fleet_status(current_user: dict = Depends(require_permission("estop:read"))):
     pool = get_pool()
     redis = get_redis()
     async with pool.acquire() as conn:
@@ -122,7 +122,7 @@ async def get_fleet_status(current_user: dict = Depends(get_current_user)):
 
 
 @router.get("/events")
-async def get_stop_events(limit: int = 50, current_user: dict = Depends(get_current_user)):
+async def get_stop_events(limit: int = 50, current_user: dict = Depends(require_permission("estop:read"))):
     pool = get_pool()
     async with pool.acquire() as conn:
         rows = await conn.fetch(

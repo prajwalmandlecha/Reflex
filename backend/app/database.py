@@ -50,10 +50,13 @@ async def init_db_schema():
         default_allowed_tools   TEXT[] DEFAULT '{}',
         default_constraints     JSONB DEFAULT '{}',
         default_caps            JSONB DEFAULT '{}',
+        default_rules           JSONB DEFAULT '[]',
         status                  VARCHAR(32) DEFAULT 'active',
         created_at              TIMESTAMPTZ DEFAULT NOW(),
         updated_at              TIMESTAMPTZ DEFAULT NOW()
     );
+    -- Self-healing: add default_rules column to existing agent_classes tables.
+    ALTER TABLE agent_classes ADD COLUMN IF NOT EXISTS default_rules JSONB DEFAULT '[]';
 
     CREATE TABLE IF NOT EXISTS agent_instances (
         id                      VARCHAR(64) PRIMARY KEY,
@@ -134,10 +137,16 @@ async def init_db_schema():
         version                 INT NOT NULL DEFAULT 1,
         rego_source             TEXT,
         visual_rules            JSONB DEFAULT '[]',
+        groups                  JSONB DEFAULT '{}',
         status                  VARCHAR(32) DEFAULT 'draft',
         created_at              TIMESTAMPTZ DEFAULT NOW(),
         updated_at              TIMESTAMPTZ DEFAULT NOW()
     );
+    -- Self-healing: named tool groups for the manifest compiler (added 2026-11).
+    ALTER TABLE policies ADD COLUMN IF NOT EXISTS groups JSONB DEFAULT '{}';
+    -- Critical: unique index ordered before any policy insertions/upserts to prevent 42P10
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_policies_unique_scope
+        ON policies (name, scope, COALESCE(target_id, '__global__'));
 
     -- Global fleet-scoped spend caps. A single row (id=1) holds the platform-wide
     -- caps as JSONB keyed by tool name, e.g.:
@@ -153,6 +162,7 @@ async def init_db_schema():
         id                      INT PRIMARY KEY DEFAULT 1,
         caps                    JSONB DEFAULT '{}',
         rate_limits             JSONB DEFAULT '{}',
+        fleet_rules             JSONB DEFAULT '[]',
         updated_by              VARCHAR(128) DEFAULT 'admin',
         updated_at              TIMESTAMPTZ DEFAULT NOW()
     );
@@ -160,6 +170,7 @@ async def init_db_schema():
     -- Self-healing: add the rate_limits column to existing fleet_caps tables
     -- created before this column existed (idempotent, no-op if already present).
     ALTER TABLE fleet_caps ADD COLUMN IF NOT EXISTS rate_limits JSONB DEFAULT '{}';
+    ALTER TABLE fleet_caps ADD COLUMN IF NOT EXISTS fleet_rules JSONB DEFAULT '[]';
 
     CREATE TABLE IF NOT EXISTS redaction_keys (
         id                      INT PRIMARY KEY DEFAULT 1,
@@ -259,6 +270,10 @@ async def init_db_schema():
     ALTER TABLE user_audit_log ADD COLUMN IF NOT EXISTS prev_hash VARCHAR(64) DEFAULT '';
     ALTER TABLE user_audit_log ADD COLUMN IF NOT EXISTS entry_hash VARCHAR(64) DEFAULT '';
 
+    -- Instance ownership: who minted the agent. Powers the personal Activity
+    -- feed (operators only see tool calls from agents they registered).
+    ALTER TABLE agent_instances ADD COLUMN IF NOT EXISTS created_by VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL;
+
     CREATE TABLE IF NOT EXISTS guardrail_versions (
         id                      BIGSERIAL PRIMARY KEY,
         scope                   VARCHAR(32) NOT NULL,
@@ -332,7 +347,7 @@ deny if {
 	not within_window(tw.start, tw.end)
 }
 
-reason := sprintf("action ''%s'' is restricted outside business hours (%s to %s UTC)", [input.action, input.constraints.time_window.start, input.constraints.time_window.end]) if {
+deny_reason contains sprintf("action ''%s'' is restricted outside business hours (%s to %s UTC)", [input.action, input.constraints.time_window.start, input.constraints.time_window.end]) if {
 	tw := input.constraints.time_window
 	tw.start != ""
 	tw.end != ""
@@ -346,31 +361,36 @@ deny if {
 	max_val > 0
 	pv := object.get(object.get(input, "params", {}), param_name, object.get(object.get(input, "arguments", {}), param_name, null))
 	pv != null
-	to_number(pv) > max_val
+	abs(to_number(pv)) > max_val
 }
 
-reason := sprintf("action ''%s'' denied: parameter ''%s'' value %v exceeds per-call cap %v", [input.action, param_name, pv, max_val]) if {
+deny_reason contains sprintf("action ''%s'' denied: parameter ''%s'' value %v exceeds per-call cap %v", [input.action, param_name, pv, max_val]) if {
 	some param_name, param_cfg in object.get(input.constraints, "params", {})
 	max_val := object.get(param_cfg, "max", 0)
 	max_val > 0
 	pv := object.get(object.get(input, "params", {}), param_name, object.get(object.get(input, "arguments", {}), param_name, null))
 	pv != null
-	to_number(pv) > max_val
+	abs(to_number(pv)) > max_val
+}
+
+reason := concat("; ", sort(deny_reason)) if {
+	deny
+	count(deny_reason) > 0
 }
 
 within_window(start, end) if {
-	start <= end
+	start_minutes(start) <= start_minutes(end)
 	now_minutes >= start_minutes(start)
 	now_minutes <= start_minutes(end)
 }
 
 within_window(start, end) if {
-	start > end
+	start_minutes(start) > start_minutes(end)
 	now_minutes >= start_minutes(start)
 }
 
 within_window(start, end) if {
-	start > end
+	start_minutes(start) > start_minutes(end)
 	now_minutes <= start_minutes(end)
 }
 

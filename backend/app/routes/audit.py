@@ -39,6 +39,13 @@ def _go_float(f: float) -> str:
     return repr(f)
 
 
+def _record_val(row, key: str, default=None):
+    try:
+        return row[key]
+    except (KeyError, IndexError, TypeError):
+        return default
+
+
 def _compute_entry_hash(prev_hash: str, row, fmt: str = "current", spend_delta: int = 0) -> str:
     """Recompute the gateway's SHA-256 entry hash for a stored row.
 
@@ -49,10 +56,10 @@ def _compute_entry_hash(prev_hash: str, row, fmt: str = "current", spend_delta: 
     normalized to UTC with microsecond precision to match the gateway's
     Truncate(time.Microsecond).UTC().
 
-    fmt="current": the hashContent since 2026-08-19 (params + response_data).
-    fmt="legacy": the pre-2026-08-19 hashContent — spend_delta (always 0 in
-    practice, not persisted) instead of params/response_data. The verifier
-    accepts a row under EITHER format so historical rows stay verifiable.
+    fmt="current": current hashContent including bank_connection_id, deny_rule, deny_ref.
+    fmt="v1": historical 2026-08-19 hashContent (params + response_data without bank_connection_id/deny_rule/deny_ref).
+    fmt="legacy": pre-2026-08-19 hashContent — spend_delta instead of params/response_data.
+    The verifier accepts a row under any format so historical rows stay verifiable.
     """
     ts = row["ts"]
     if ts.tzinfo is None:
@@ -62,14 +69,28 @@ def _compute_entry_hash(prev_hash: str, row, fmt: str = "current", spend_delta: 
     params = row["params"]
     if isinstance(params, str):
         params = json.loads(params)
-    response_data = row["response_data"]
+    response_data = _record_val(row, "response_data")
     if isinstance(response_data, str):
         response_data = json.loads(response_data)
 
-    # The two hashContent eras differ in field ORDER as well as fields:
-    #   current (2026-08-19+): ... action, params, response_data, decision, deny_stage, gov, reason
-    #   legacy  (pre-2026-08-19): ... action, decision, deny_stage, spend_delta, gov, reason
     if fmt == "current":
+        payload = (
+            '{"ts":' + json.dumps(_go_rfc3339nano(ts), ensure_ascii=False)
+            + ',"agent_id":' + _go_json(row["agent_id"])
+            + ',"agent_class_id":' + _go_json(row["agent_class_id"] or "")
+            + ',"action":' + _go_json(row["action"])
+            + ',"bank_connection_id":' + _go_json(_record_val(row, "bank_connection_id") or "")
+            + ',"params":' + (_go_json(params) if params is not None else "null")
+            + ',"response_data":' + (_go_json(response_data) if response_data is not None else "null")
+            + ',"decision":' + _go_json(row["decision"])
+            + ',"deny_stage":' + _go_json(row["deny_stage"] or "")
+            + ',"deny_rule":' + _go_json(_record_val(row, "deny_rule") or "")
+            + ',"deny_ref":' + _go_json(_record_val(row, "deny_ref") or "")
+            + ',"governance_overhead_ms":' + _go_float(float(row["governance_overhead_ms"] or 0.0))
+            + ',"reason":' + _go_json(row["reason"] or "")
+            + "}"
+        )
+    elif fmt == "v1":
         payload = (
             '{"ts":' + json.dumps(_go_rfc3339nano(ts), ensure_ascii=False)
             + ',"agent_id":' + _go_json(row["agent_id"])
@@ -172,6 +193,12 @@ async def list_audit_log(
     res = []
     for r in rows:
         p = json.loads(r["params"]) if isinstance(r["params"], str) else (r["params"] or {})
+        response_data = r["response_data"]
+        if isinstance(response_data, str):
+            try:
+                response_data = json.loads(response_data)
+            except json.JSONDecodeError:
+                response_data = None
         res.append(AuditLogResponse(
             id=r["id"],
             ts=r["ts"],
@@ -180,6 +207,7 @@ async def list_audit_log(
             action=r["action"],
             bank_connection_id=r["bank_connection_id"] or "",
             params=p,
+            response_data=response_data,
             decision=r["decision"],
             deny_stage=r["deny_stage"] or "",
             deny_rule=r["deny_rule"] or "",
@@ -204,7 +232,7 @@ async def verify_audit_log_integrity(current_user: dict = Depends(require_permis
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
-            SELECT id, ts, agent_id, agent_class_id, action, params, response_data, decision, deny_stage, governance_overhead_ms, reason, prev_hash, entry_hash
+            SELECT id, ts, agent_id, agent_class_id, action, bank_connection_id, params, response_data, decision, deny_stage, deny_rule, deny_ref, governance_overhead_ms, reason, prev_hash, entry_hash
             FROM audit_log
             ORDER BY id ASC
             """
@@ -227,7 +255,10 @@ async def verify_audit_log_integrity(current_user: dict = Depends(require_permis
             )
         # 2. Content integrity: recompute the hash from the stored fields so a
         # row whose content was edited (while keeping both hashes) is caught.
-        verified = _compute_entry_hash(prev_hash, r, "current") == r["entry_hash"]
+        verified = (
+            _compute_entry_hash(prev_hash, r, "current") == r["entry_hash"]
+            or _compute_entry_hash(prev_hash, r, "v1") == r["entry_hash"]
+        )
         if not verified:
             # Legacy rows (pre-2026-08-19) hashed with the old field set,
             # including the call's spend delta (not persisted — recover from
@@ -268,7 +299,6 @@ async def _verify_ops_trail(pool) -> dict:
 
     unchained = 0
     prev_hash = ""
-    last_good_id = 0
     for r in rows:
         row_prev = r["prev_hash"] or ""
         if row_prev != prev_hash:
@@ -316,7 +346,6 @@ async def _verify_ops_trail(pool) -> dict:
                 "error_message": f"Ops trail content hash mismatch at row ID {r['id']}: stored entry_hash does not match recomputed content hash",
             }
         prev_hash = r["entry_hash"]
-        last_good_id = r["id"]
 
     return {"valid": True, "total_records": len(rows), "unchained": unchained, "error_message": None}
 

@@ -1,14 +1,27 @@
 from collections import defaultdict
 import json
 from fastapi import APIRouter, Depends, HTTPException, status
-from app.auth import get_current_user, log_system_action, require_permission
+from app.auth import log_system_action, require_permission
 from app.config import settings
 from app.crypto import encrypt
 from app.database import get_pool
 from app.models.bank_connection import BankConnectionCreate, BankConnectionResponse, BankConnectionUpdate
 from app.redis_client import get_redis
-from app.services.config_propagation import cache_bank_connections, cache_bank_connections_list, cache_tool_routing, cache_prompt_routing, cache_resource_routing, publish_config_update
-from app.services.mcp_discovery import fetch_mcp_tools, fetch_mcp_resources, fetch_mcp_prompts
+from app.services.config_propagation import (
+    cache_bank_connections,
+    cache_bank_connections_list,
+    cache_prompt_routing,
+    cache_resource_routing,
+    cache_tool_routing,
+    publish_config_update,
+    serialize_tool_summary,
+)
+from app.services.mcp_discovery import (
+    fetch_mcp_tools,
+    fetch_mcp_resources,
+    fetch_mcp_prompts,
+    validate_downstream_url,
+)
 from app.services.openapi_ingestion import parse_openapi_spec
 from app.slugify import slugify
 
@@ -16,7 +29,7 @@ router = APIRouter(prefix="/api/v1/connections", tags=["Bank Connections"])
 
 
 @router.get("", response_model=list[BankConnectionResponse])
-async def list_bank_connections(current_user: dict = Depends(get_current_user)):
+async def list_bank_connections(current_user: dict = Depends(require_permission("bank:read"))):
     redis = get_redis()
     cached = await redis.get("agp:bank_connections:list")
     if cached:
@@ -30,13 +43,13 @@ async def list_bank_connections(current_user: dict = Depends(get_current_user)):
         rows = await conn.fetch(
             """
             SELECT b.id, b.name, b.source_type, b.mcp_url, b.base_url, b.openapi_spec, b.credential_type,
-                   b.status, b.created_at, b.updated_at
+                   b.status, b.sensitive_response, b.created_at, b.updated_at
             FROM bank_connections b
             ORDER BY b.name ASC
             """
         )
         tools_rows = await conn.fetch(
-            "SELECT id, bank_connection_id, name, description, input_schema, exposed, sensitive_response FROM tools"
+            "SELECT id, bank_connection_id, name, description, input_schema, exposed, sensitive_response, redact_request_keys, redact_response_keys FROM tools"
         )
         resources_rows = await conn.fetch(
             "SELECT id, bank_connection_id, uri, name, description, mime_type, exposed FROM resources"
@@ -47,14 +60,7 @@ async def list_bank_connections(current_user: dict = Depends(get_current_user)):
 
         tools_by_conn = defaultdict(list)
         for t in tools_rows:
-            tools_by_conn[t["bank_connection_id"]].append({
-                "id": str(t["id"]),
-                "name": t["name"],
-                "description": t["description"] or "",
-                "input_schema": json.loads(t["input_schema"]) if isinstance(t["input_schema"], str) else (t["input_schema"] or {}),
-                "exposed": t["exposed"],
-                "sensitive_response": t["sensitive_response"],
-            })
+            tools_by_conn[t["bank_connection_id"]].append(serialize_tool_summary(t))
 
         resources_by_conn = defaultdict(list)
         for r in resources_rows:
@@ -87,6 +93,7 @@ async def list_bank_connections(current_user: dict = Depends(get_current_user)):
                     id=r["id"], name=r["name"], source_type=r["source_type"],
                     mcp_url=r["mcp_url"], base_url=r["base_url"], openapi_spec=r["openapi_spec"],
                     credential_type=r["credential_type"], status=r["status"] or "pending",
+                    sensitive_response=bool(r["sensitive_response"]) if "sensitive_response" in r else False,
                     created_at=r["created_at"], updated_at=r["updated_at"], tool_count=len(conn_tools),
                     tools=conn_tools, resource_count=len(conn_resources), resources=conn_resources,
                     prompt_count=len(conn_prompts), prompts=conn_prompts,
@@ -103,15 +110,47 @@ async def _replace_tools(conn, connection_id: str, tools: list[dict], with_ops: 
     inserted = []
     if not tools:
         return inserted
-    await conn.execute("DELETE FROM tools WHERE bank_connection_id = $1", connection_id)
+
+    # Upsert by (connection, name) instead of delete-and-reinsert: the toolbox is
+    # re-discovered on every sync, and a blind DELETE wiped the operator's
+    # per-tool security config (sensitive_response, redaction keys) and reset
+    # exposure. Only tools that disappeared are removed.
+    existing = {
+        r["name"]: r
+        for r in await conn.fetch(
+            "SELECT id, name, exposed FROM tools WHERE bank_connection_id = $1", connection_id
+        )
+    }
     for t in tools:
-        if with_ops:
+        if t["name"] in existing:
+            if with_ops:
+                t_row = await conn.fetchrow(
+                    """
+                    UPDATE tools
+                    SET description = $2, input_schema = $3::jsonb, underlying_ops = $4::jsonb
+                    WHERE id = $1
+                    RETURNING id, name, description, input_schema, exposed, sensitive_response, redact_request_keys, redact_response_keys
+                    """,
+                    existing[t["name"]]["id"], t["description"], json.dumps(t["input_schema"]),
+                    json.dumps(t["underlying_ops"]),
+                )
+            else:
+                t_row = await conn.fetchrow(
+                    """
+                    UPDATE tools
+                    SET description = $2, input_schema = $3::jsonb
+                    WHERE id = $1
+                    RETURNING id, name, description, input_schema, exposed, sensitive_response, redact_request_keys, redact_response_keys
+                    """,
+                    existing[t["name"]]["id"], t["description"], json.dumps(t["input_schema"]),
+                )
+        elif with_ops:
             t_row = await conn.fetchrow(
                 """
                 INSERT INTO tools (bank_connection_id, name, description, input_schema, underlying_ops, exposed)
                 VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6)
                 ON CONFLICT DO NOTHING
-                RETURNING id, name, description, input_schema, exposed, sensitive_response
+                RETURNING id, name, description, input_schema, exposed, sensitive_response, redact_request_keys, redact_response_keys
                 """,
                 connection_id, t["name"], t["description"], json.dumps(t["input_schema"]),
                 json.dumps(t["underlying_ops"]), t.get("exposed", True),
@@ -122,19 +161,18 @@ async def _replace_tools(conn, connection_id: str, tools: list[dict], with_ops: 
                 INSERT INTO tools (bank_connection_id, name, description, input_schema, exposed)
                 VALUES ($1, $2, $3, $4::jsonb, $5)
                 ON CONFLICT DO NOTHING
-                RETURNING id, name, description, input_schema, exposed, sensitive_response
+                RETURNING id, name, description, input_schema, exposed, sensitive_response, redact_request_keys, redact_response_keys
                 """,
                 connection_id, t["name"], t["description"], json.dumps(t["input_schema"]), t.get("exposed", True),
             )
         if t_row:
-            inserted.append({
-                "id": str(t_row["id"]),
-                "name": t_row["name"],
-                "description": t_row["description"] or "",
-                "input_schema": json.loads(t_row["input_schema"]) if isinstance(t_row["input_schema"], str) else (t_row["input_schema"] or {}),
-                "exposed": t_row["exposed"],
-                "sensitive_response": t_row["sensitive_response"],
-            })
+            inserted.append(serialize_tool_summary(t_row))
+
+    keep = [t["name"] for t in tools]
+    await conn.execute(
+        "DELETE FROM tools WHERE bank_connection_id = $1 AND NOT (name = ANY($2))",
+        connection_id, keep,
+    )
     return inserted
 
 
@@ -203,6 +241,11 @@ async def _replace_prompts(conn, connection_id: str, prompts: list[dict]) -> lis
 
 @router.post("", response_model=BankConnectionResponse, status_code=status.HTTP_201_CREATED)
 async def create_bank_connection(b: BankConnectionCreate, current_user: dict = Depends(require_permission("bank:create"))):
+    try:
+        validate_downstream_url(b.mcp_url)
+        validate_downstream_url(b.base_url)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     # Derive a stable, URL-safe id from the display name when the client didn't
     # supply one explicitly.
     conn_id = b.id or slugify(b.name, fallback="connection")
@@ -222,7 +265,10 @@ async def create_bank_connection(b: BankConnectionCreate, current_user: dict = D
             mcp_resources = (await fetch_mcp_resources(b.mcp_url)) or []
             mcp_prompts = (await fetch_mcp_prompts(b.mcp_url)) or []
     elif b.source_type == "openapi" and b.openapi_spec:
-        _, openapi_tools = parse_openapi_spec(b.openapi_spec)
+        try:
+            _, openapi_tools = parse_openapi_spec(b.openapi_spec)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
         status_val = "connected" if openapi_tools else "error"
     else:
         status_val = "pending"
@@ -238,8 +284,18 @@ async def create_bank_connection(b: BankConnectionCreate, current_user: dict = D
                 mcp_url = EXCLUDED.mcp_url,
                 base_url = EXCLUDED.base_url,
                 openapi_spec = EXCLUDED.openapi_spec,
-                credential_type = EXCLUDED.credential_type,
-                encrypted_creds = COALESCE(EXCLUDED.encrypted_creds, bank_connections.encrypted_creds),
+                credential_type = CASE
+                    WHEN bank_connections.mcp_url IS DISTINCT FROM EXCLUDED.mcp_url
+                      OR bank_connections.base_url IS DISTINCT FROM EXCLUDED.base_url
+                    THEN CASE WHEN EXCLUDED.encrypted_creds IS NOT NULL THEN EXCLUDED.credential_type ELSE 'none' END
+                    ELSE EXCLUDED.credential_type
+                END,
+                encrypted_creds = CASE
+                    WHEN bank_connections.mcp_url IS DISTINCT FROM EXCLUDED.mcp_url
+                      OR bank_connections.base_url IS DISTINCT FROM EXCLUDED.base_url
+                    THEN EXCLUDED.encrypted_creds
+                    ELSE COALESCE(EXCLUDED.encrypted_creds, bank_connections.encrypted_creds)
+                END,
                 status = EXCLUDED.status,
                 sensitive_response = EXCLUDED.sensitive_response,
                 updated_at = NOW()
@@ -266,7 +322,6 @@ async def create_bank_connection(b: BankConnectionCreate, current_user: dict = D
     await cache_tool_routing()
     await cache_prompt_routing()
     await cache_resource_routing()
-    await cache_sensitive_responses()
     await publish_config_update("connection", conn_id)
     await log_system_action(current_user, "connection_created", conn_id, b.name, {"source_type": b.source_type})
 
@@ -319,27 +374,15 @@ async def sync_bank_connection(connection_id: str, current_user: dict = Depends(
 
         existing_tools = []
         if not discovered_tools:
-            # Preserve a usable connection when discovery is temporarily slow or unavailable.
-            # If we still have previously discovered tools, the operator needs to see that
-            # the connection is usable even if the latest probe failed.
+            # Preserve previously discovered tools so an unreachable upstream does
+            # not erase per-tool security settings, while keeping status_val='error'
+            # when the live probe failed so stale 'connected' status is corrected.
             tools_rows = await conn.fetch(
-                "SELECT id, name, description, input_schema, exposed, sensitive_response FROM tools WHERE bank_connection_id = $1",
+                "SELECT id, name, description, input_schema, exposed, sensitive_response, redact_request_keys, redact_response_keys FROM tools WHERE bank_connection_id = $1",
                 connection_id,
             )
-            existing_tools = [
-                {
-                    "id": str(t["id"]),
-                    "name": t["name"],
-                    "description": t["description"] or "",
-                    "input_schema": json.loads(t["input_schema"]) if isinstance(t["input_schema"], str) else (t["input_schema"] or {}),
-                    "exposed": t["exposed"],
-                    "sensitive_response": t["sensitive_response"],
-                }
-                for t in tools_rows
-            ]
+            existing_tools = [serialize_tool_summary(t) for t in tools_rows]
             discovered_tools = existing_tools
-            if existing_tools:
-                status_val = "connected"
 
         # Only native MCP connections can expose resources/prompts. Guard the
         # preservation queries so openapi/manual connections (which never have
@@ -408,7 +451,12 @@ async def sync_bank_connection(connection_id: str, current_user: dict = Depends(
 async def update_bank_connection(connection_id: str, b: BankConnectionUpdate, current_user: dict = Depends(require_permission("bank:update"))):
     """Update a connection's mutable fields. Only provided fields are changed.
     If credentials are supplied they are re-encrypted; if the spec/url changes,
-    tools are NOT auto-refreshed — call /sync to re-probe."""
+    stored credentials are cleared unless re-supplied."""
+    try:
+        validate_downstream_url(b.mcp_url)
+        validate_downstream_url(b.base_url)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     pool = get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM bank_connections WHERE id = $1", connection_id)
@@ -422,6 +470,9 @@ async def update_bank_connection(connection_id: str, b: BankConnectionUpdate, cu
         credential_type = b.credential_type if b.credential_type is not None else row["credential_type"]
         status_val = b.status if b.status is not None else row["status"]
         sensitive_response = b.sensitive_response if b.sensitive_response is not None else row["sensitive_response"]
+        url_changed = (b.mcp_url is not None and b.mcp_url != row["mcp_url"]) or (b.base_url is not None and b.base_url != row["base_url"])
+        if url_changed and row["encrypted_creds"] and b.credentials is None:
+            raise HTTPException(status_code=400, detail="Changing connection URL requires re-supplying credentials")
         enc_creds = encrypt(b.credentials) if b.credentials is not None else row["encrypted_creds"]
 
         updated = await conn.fetchrow(
@@ -437,20 +488,10 @@ async def update_bank_connection(connection_id: str, b: BankConnectionUpdate, cu
         )
 
         tools_rows = await conn.fetch(
-            "SELECT id, name, description, input_schema, exposed, sensitive_response FROM tools WHERE bank_connection_id = $1",
+            "SELECT id, name, description, input_schema, exposed, sensitive_response, redact_request_keys, redact_response_keys FROM tools WHERE bank_connection_id = $1",
             connection_id,
         )
-        tools_list = [
-            {
-                "id": str(t["id"]),
-                "name": t["name"],
-                "description": t["description"] or "",
-                "input_schema": json.loads(t["input_schema"]) if isinstance(t["input_schema"], str) else (t["input_schema"] or {}),
-                "exposed": t["exposed"],
-                "sensitive_response": t["sensitive_response"],
-            }
-            for t in tools_rows
-        ]
+        tools_list = [serialize_tool_summary(t) for t in tools_rows]
 
         resources_rows = await conn.fetch(
             "SELECT id, uri, name, description, mime_type, exposed FROM resources WHERE bank_connection_id = $1",
@@ -488,7 +529,6 @@ async def update_bank_connection(connection_id: str, b: BankConnectionUpdate, cu
     await cache_tool_routing()
     await cache_prompt_routing()
     await cache_resource_routing()
-    await cache_sensitive_responses()
     await publish_config_update("connection", connection_id)
     await log_system_action(current_user, "connection_updated", connection_id, name)
 
@@ -542,7 +582,12 @@ async def register_openapi_spec(connection_id: str, payload: dict, current_user:
     if not spec_text:
         raise HTTPException(status_code=400, detail="Missing 'spec' in request body")
 
-    spec_data, extracted_tools = parse_openapi_spec(spec_text)
+    base_url = payload.get("base_url") or settings.gateway_url
+    try:
+        validate_downstream_url(base_url)
+        spec_data, extracted_tools = parse_openapi_spec(spec_text)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     # OpenAPI virtualized connections support the same downstream auth types as
     # native MCP connections. The gateway injects these credentials at call time
@@ -562,7 +607,6 @@ async def register_openapi_spec(connection_id: str, payload: dict, current_user:
         else:
             name = connection_id.replace("-", " ").title()
 
-        base_url = payload.get("base_url") or settings.gateway_url
         # Status is earned by a successful parse, not asserted.
         status_val = "connected" if extracted_tools else "error"
         sensitive_response = bool(payload.get("sensitive_response", False))
@@ -571,9 +615,19 @@ async def register_openapi_spec(connection_id: str, payload: dict, current_user:
             INSERT INTO bank_connections (id, name, source_type, base_url, openapi_spec, credential_type, encrypted_creds, status, sensitive_response)
             VALUES ($1, $2, 'openapi', $3, $4, $5, $6, $7, $8)
             ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                base_url = EXCLUDED.base_url,
                 openapi_spec = EXCLUDED.openapi_spec,
-                credential_type = EXCLUDED.credential_type,
-                encrypted_creds = COALESCE(EXCLUDED.encrypted_creds, bank_connections.encrypted_creds),
+                credential_type = CASE
+                    WHEN bank_connections.base_url IS DISTINCT FROM EXCLUDED.base_url
+                    THEN CASE WHEN EXCLUDED.encrypted_creds IS NOT NULL THEN EXCLUDED.credential_type ELSE 'none' END
+                    ELSE EXCLUDED.credential_type
+                END,
+                encrypted_creds = CASE
+                    WHEN bank_connections.base_url IS DISTINCT FROM EXCLUDED.base_url
+                    THEN EXCLUDED.encrypted_creds
+                    ELSE COALESCE(EXCLUDED.encrypted_creds, bank_connections.encrypted_creds)
+                END,
                 status = EXCLUDED.status,
                 sensitive_response = EXCLUDED.sensitive_response,
                 updated_at = NOW()
@@ -581,31 +635,15 @@ async def register_openapi_spec(connection_id: str, payload: dict, current_user:
             connection_id, name, base_url, spec_text, credential_type, enc_creds, status_val, sensitive_response,
         )
 
-        # Replace, don't append: re-importing a spec must not duplicate tool
-        # rows (tools has no (connection, name) uniqueness, so plain INSERTs
-        # would pile up duplicates and corrupt agp:tool_routing).
-        if extracted_tools:
-            await conn.execute("DELETE FROM tools WHERE bank_connection_id = $1", connection_id)
-
-        inserted_tools = []
-        for t in extracted_tools:
-            row = await conn.fetchrow(
-                """
-                INSERT INTO tools (bank_connection_id, name, description, input_schema, underlying_ops, exposed)
-                VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6)
-                RETURNING id, name, description, exposed
-                """,
-                connection_id, t["name"], t["description"],
-                json.dumps(t["input_schema"]), json.dumps(t["underlying_ops"]), t["exposed"],
-            )
-            inserted_tools.append(dict(row))
+        # Upsert via _replace_tools so re-importing a spec updates schemas and
+        # prunes removed operations while preserving per-tool exposure and redaction keys.
+        inserted_tools = await _replace_tools(conn, connection_id, extracted_tools, with_ops=True) if extracted_tools else []
 
     await cache_bank_connections()
     await cache_bank_connections_list()
     await cache_tool_routing()
     await cache_prompt_routing()
     await cache_resource_routing()
-    await cache_sensitive_responses()
     await publish_config_update("openapi", connection_id)
     await log_system_action(current_user, "openapi_imported", connection_id, name, {"tools_imported": len(inserted_tools)})
 

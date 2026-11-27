@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
-import {ArrowRight,
+import {
+  ArrowRight,
   Eye,
   EyeOff,
   Mail,
@@ -11,7 +12,8 @@ import {ArrowRight,
   Shield,
   Info,
   Check,
-  Sparkles, Zap } from 'lucide-react';
+  Zap,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface DemoRole {
@@ -65,14 +67,15 @@ export function LoginView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
       setError('Please provide both email and password.');
       return;
     }
     setError(null);
     setLoading(true);
     try {
-      await login(email, password);
+      await login(trimmedEmail, password);
     } catch (err: any) {
       setError(err.message || 'Authentication failed. Please verify credentials.');
     } finally {
@@ -88,43 +91,32 @@ export function LoginView() {
   };
 
   return (
-    <div className="relative min-h-screen bg-bg-deep text-ink-primary flex flex-col items-center justify-center p-4 antialiased selection:bg-accent/30 selection:text-white">
-      {/* Background ambient lighting */}
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(76,141,255,0.08),transparent_70%)]" />
-
-      <div className="relative w-full max-w-[420px] z-10 flex flex-col gap-5">
+    <div className="min-h-screen bg-bg-deep text-ink-primary flex flex-col items-center justify-center p-4 font-sans antialiased selection:bg-accent/30 selection:text-white">
+      <div className="w-full max-w-[400px] flex flex-col gap-5">
         {/* Brand Header — Matches AppShell sidebar branding */}
-        <div className="flex flex-col items-center text-center gap-2">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-accent flex items-center justify-center shadow-[0_0_20px_rgba(92,148,255,0.4)]">
-              <Zap className="h-5 w-5 text-white fill-white" />
+        <div className="flex items-center justify-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center">
+            <Zap className="h-4 w-4 text-white fill-white" />
+          </div>
+          <div>
+            <div className="font-bold text-sm text-white tracking-[0.08em] leading-none">
+              REFLEX
             </div>
-            <div className="text-left">
-              <div className="font-bold text-lg text-white tracking-[0.08em] leading-none">
-                REFLEX
-              </div>
-              <div className="text-[11px] text-ink-secondary mt-1">
-                AI Governance Control Plane
-              </div>
+            <div className="text-[10px] text-ink-secondary mt-0.5">
+              AI Governance Control Plane
             </div>
           </div>
         </div>
 
-        {/* Login Glass Card */}
-        <div className="glass glass-edge glass-strong rounded-2xl p-6 sm:p-7 shadow-2xl relative">
-          {/* Top highlight bar */}
-          <div className="flex items-center justify-between pb-4 mb-5 border-b border-white/[0.06]">
-            <h2 className="font-mono text-xs font-semibold text-white flex items-center gap-2">
-              <Lock className="w-3.5 h-3.5 text-accent" /> Control Center Access
-            </h2>
-            <span className="text-xs text-ink-secondary">
-              Session Auth
-            </span>
-          </div>
+        {/* Sign-in panel — uses exact dashboard .glass card surface */}
+        <div className="glass rounded-xl p-6">
+          <h2 className="text-sm font-medium text-ink-primary pb-3 mb-4 border-b border-white/[0.06]">
+            Sign in
+          </h2>
 
           {error && (
-            <div className="mb-5 p-3 rounded-xl bg-signal-stopped/10 border border-signal-stopped/25 font-mono text-xs text-signal-stopped flex items-start gap-2.5">
-              <span className="w-2 h-2 rounded-full bg-signal-stopped shrink-0 mt-1" />
+            <div className="mb-4 p-2.5 rounded-lg bg-signal-stopped/10 border border-signal-stopped/25 font-sans text-xs text-signal-stopped flex items-start gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-signal-stopped shrink-0 mt-1.5" />
               <span className="flex-1 leading-relaxed">{error}</span>
             </div>
           )}
@@ -132,20 +124,21 @@ export function LoginView() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Email Field */}
             <div className="space-y-1.5">
-              <label className="block font-mono text-[11px] font-semibold text-ink-secondary uppercase tracking-wider">
-                Operator Email
+              <label className="block text-xs text-ink-secondary">
+                Email
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-ink-secondary/50 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Mail className="w-3.5 h-3.5 text-ink-secondary/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
                     setSelectedRole(null);
                   }}
                   placeholder="operator@reflex.local"
-                  className="w-full bg-surface-solid/80 border border-white/[0.08] focus:border-accent focus:ring-1 focus:ring-accent/30 rounded-xl pl-10 pr-3.5 py-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-secondary/40 outline-none transition-colors"
+                  className="w-full h-9 bg-white/[0.025] border border-white/[0.08] focus:border-accent/60 rounded-lg pl-9 pr-3 font-mono text-xs text-ink-primary placeholder:text-ink-secondary/40 outline-none transition-colors"
                   required
                 />
               </div>
@@ -153,26 +146,27 @@ export function LoginView() {
 
             {/* Password Field */}
             <div className="space-y-1.5">
-              <label className="block font-mono text-[11px] font-semibold text-ink-secondary uppercase tracking-wider">
+              <label className="block text-xs text-ink-secondary">
                 Password
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-ink-secondary/50 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-3.5 h-3.5 text-ink-secondary/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
                     setSelectedRole(null);
                   }}
                   placeholder="••••••••••••"
-                  className="w-full bg-surface-solid/80 border border-white/[0.08] focus:border-accent focus:ring-1 focus:ring-accent/30 rounded-xl pl-10 pr-10 py-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-secondary/40 outline-none transition-colors"
+                  className="w-full h-9 bg-white/[0.025] border border-white/[0.08] focus:border-accent/60 rounded-lg pl-9 pr-9 font-mono text-xs text-ink-primary placeholder:text-ink-secondary/40 outline-none transition-colors"
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-secondary/50 hover:text-ink-primary p-1 transition-colors cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-secondary/60 hover:text-ink-primary p-1 transition-colors cursor-pointer"
                   tabIndex={-1}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
@@ -181,20 +175,20 @@ export function LoginView() {
               </div>
             </div>
 
-            {/* Sign In Button */}
+            {/* Sign In Button — matches dashboard primary CTA language */}
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 bg-accent hover:bg-accent/90 text-white font-mono text-xs font-semibold py-2.5 px-4 rounded-xl shadow-md shadow-accent/20 active:scale-[0.99] transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              className="w-full h-9 border border-accent/35 bg-accent/15 hover:bg-accent/25 text-accent font-mono text-xs font-medium px-4 rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {loading ? (
                 <span className="flex items-center gap-2">
-                  <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Authenticating...
+                  <span className="w-3 h-3 border-2 border-accent/30 border-t-accent rounded-full animate-spin" />
+                  Signing in...
                 </span>
               ) : (
                 <>
-                  <span>Sign In to Control Center</span>
+                  <span>Sign in</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </>
               )}
@@ -202,17 +196,13 @@ export function LoginView() {
           </form>
 
           {/* Demo Accounts Section */}
-          <div className="mt-6 pt-5 border-t border-white/[0.06] space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-ink-secondary font-semibold flex items-center gap-1.5">
-                <Sparkles className="w-3 h-3 text-accent" /> Demo Accounts
-              </span>
-              <span className="text-xs text-ink-secondary/70">
-                Click to Auto-fill
-              </span>
+          <div className="mt-5 pt-4 border-t border-white/[0.06] space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-ink-secondary">
+              <span>Demo accounts</span>
+              <span className="text-ink-secondary/60">Click to auto-fill</span>
             </div>
 
-            <div className="grid grid-cols-1 gap-2">
+            <div className="grid grid-cols-1 gap-1.5">
               {DEMO_ROLES.map((role) => {
                 const Icon = role.icon;
                 const isSelected = selectedRole === role.id;
@@ -222,18 +212,18 @@ export function LoginView() {
                     type="button"
                     onClick={() => handleSelectDemo(role)}
                     className={cn(
-                      'w-full flex items-center justify-between p-2.5 rounded-xl border text-left transition-colors cursor-pointer font-mono group',
+                      'w-full flex items-center justify-between px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer',
                       isSelected
-                        ? 'border-accent/60 bg-accent/10 shadow-sm shadow-accent/10'
-                        : 'border-white/[0.05] bg-surface-glass hover:bg-surface-glass-hover hover:border-white/10'
+                        ? 'border-accent/40 bg-accent/10'
+                        : 'border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/[0.12]'
                     )}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className={cn('px-1.5 py-0.5 rounded border font-mono text-[11px] font-bold uppercase flex items-center gap-1 shrink-0', role.badgeClass)}>
+                      <span className={cn('px-1.5 py-0.5 rounded border font-mono text-[10px] font-semibold uppercase flex items-center gap-1 shrink-0', role.badgeClass)}>
                         <Icon className="w-2.5 h-2.5" /> {role.label}
                       </span>
                       <div className="min-w-0">
-                        <div className="text-[11px] text-white font-medium truncate">
+                        <div className="font-mono text-[11px] text-ink-primary truncate">
                           {role.email}
                         </div>
                         <div className="text-[11px] text-ink-secondary truncate">
@@ -243,15 +233,7 @@ export function LoginView() {
                     </div>
 
                     <div className="pl-2 shrink-0">
-                      {isSelected ? (
-                        <span className="w-5 h-5 rounded-full bg-accent/20 border border-accent flex items-center justify-center text-accent">
-                          <Check className="w-3 h-3" />
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-ink-secondary/50 group-hover:text-ink-secondary uppercase">
-                          Select
-                        </span>
-                      )}
+                      {isSelected && <Check className="w-3.5 h-3.5 text-accent" />}
                     </div>
                   </button>
                 );
@@ -259,7 +241,6 @@ export function LoginView() {
             </div>
           </div>
         </div>
-
       </div>
     </div>
   );

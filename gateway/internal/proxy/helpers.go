@@ -232,9 +232,9 @@ var defaultSensitiveKeys = map[string]bool{
 }
 
 // redactValue returns a deep copy of v with any field whose (lowercased) key is
-// in the sensitive set replaced by "[REDACTED]". It recurses through maps and
-// slices so nested PII is caught, not just top-level keys. Non-map/slice values
-// are returned unchanged.
+// in the sensitive set replaced by "[REDACTED]". It recurses through maps,
+// slices ([]any and []map[string]any from OpenAPI REST results), and JSON-encoded
+// string payloads so nested PII is caught regardless of response shape.
 func redactValue(v any, sensitive map[string]bool) any {
 	switch t := v.(type) {
 	case map[string]any:
@@ -253,6 +253,24 @@ func redactValue(v any, sensitive map[string]bool) any {
 			out[i] = redactValue(val, sensitive)
 		}
 		return out
+	case []map[string]any:
+		out := make([]any, len(t))
+		for i, val := range t {
+			out[i] = redactValue(val, sensitive)
+		}
+		return out
+	case string:
+		trimmed := strings.TrimSpace(t)
+		if len(trimmed) > 1 && (trimmed[0] == '{' || trimmed[0] == '[') {
+			var parsed any
+			if err := json.Unmarshal([]byte(trimmed), &parsed); err == nil {
+				red := redactValue(parsed, sensitive)
+				if b, err := json.Marshal(red); err == nil {
+					return string(b)
+				}
+			}
+		}
+		return v
 	default:
 		return v
 	}

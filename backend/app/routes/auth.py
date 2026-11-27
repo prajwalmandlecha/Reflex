@@ -2,7 +2,7 @@
 
 import datetime
 import uuid
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
 from app.auth import (
@@ -143,4 +143,10 @@ async def change_password(req: ChangePasswordRequest, current_user: dict = Depen
             """,
             new_hash, current_user["id"]
         )
+        # Revoke all active sessions so password change terminates stolen/compromised tokens
+        await conn.execute(
+            "UPDATE user_sessions SET revoked = true WHERE user_id = $1",
+            current_user["id"]
+        )
+        await log_system_action(current_user, "password_changed", current_user["id"], current_user.get("email", ""))
         return {"status": "success", "message": "Password updated successfully"}

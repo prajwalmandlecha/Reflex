@@ -214,7 +214,7 @@ func (c *ConfigCache) subscribeUpdates(ctx context.Context) {
 					if update.Type == "instance" || update.Type == "kill_agent" || update.Type == "revive_agent" {
 						c.agents.Delete(update.ID)
 						c.logger.Info("invalidated agent config cache from stream", "agent_id", update.ID)
-					} else if update.Type == "class" || update.Type == "policy" || update.Type == "halt_fleet" || update.Type == "resume_fleet" || update.Type == "fleet_caps" {
+					} else if update.Type == "class" || update.Type == "kill_class" || update.Type == "revive_class" || update.Type == "policy" || update.Type == "halt_fleet" || update.Type == "resume_fleet" || update.Type == "fleet_caps" {
 						c.agents.Range(func(key, value any) bool {
 							c.agents.Delete(key)
 							return true

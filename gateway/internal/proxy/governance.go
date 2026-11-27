@@ -77,6 +77,22 @@ func (p *MCPProxy) governCall(
 			t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs
 			return false, dr, t, nil
 		}
+		// Execution window: a tool with a time_window constraint may only be
+		// called inside it. Previously this was enforced only by the built-in
+		// Rego fallback (active only when no policies exist), so the constraint
+		// silently lapsed as soon as a policy was loaded.
+		if dr := p.constraintCheck.CheckTimeWindow(cfg, toolName, time.Now()); dr != nil {
+			t.ConstraintMs = ms(time.Since(cStart))
+			metrics.ConstraintCheckDuration.WithLabelValues(toolName).Observe(t.ConstraintMs / 1000.0)
+			t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs
+			return false, dr, t, nil
+		}
+		if okMax, msgMax := p.constraintCheck.CheckParamMax(cfg, toolName, args); !okMax {
+			t.ConstraintMs = ms(time.Since(cStart))
+			metrics.ConstraintCheckDuration.WithLabelValues(toolName).Observe(t.ConstraintMs / 1000.0)
+			t.GovernanceTotal = t.KillswitchMs + t.ConstraintMs
+			return false, &deny.Reason{Stage: "constraint", RuleID: "param_max_exceeded", Ref: toolName, Message: msgMax}, t, nil
+		}
 	}
 
 	t.ConstraintMs = ms(time.Since(cStart))
@@ -128,7 +144,7 @@ func (p *MCPProxy) governCall(
 	if !commitRes.Allowed {
 		stage := "spend"
 		ruleID := "spendcap"
-		if strings.HasPrefix(commitRes.Exceeded, "ratelimit:") || strings.HasPrefix(commitRes.Exceeded, "spendcap:") || strings.HasPrefix(commitRes.Exceeded, "paramcap:") || strings.HasPrefix(commitRes.Exceeded, "sharedcap:") {
+		if strings.HasPrefix(commitRes.Exceeded, "ratelimit:") || strings.HasPrefix(commitRes.Exceeded, "paramcap:") || strings.HasPrefix(commitRes.Exceeded, "sharedcap:") {
 			stage = "constraint"
 			ruleID = commitRes.Exceeded[:strings.Index(commitRes.Exceeded, ":")]
 		}

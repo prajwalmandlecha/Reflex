@@ -111,6 +111,15 @@ func (m *JWTManager) ValidateUserSession(tokenString string) (*UserSessionClaims
 	if !ok || !token.Valid {
 		return nil, fmt.Errorf("invalid user session claims")
 	}
+	if m.issuer != "" && claims.Issuer != m.issuer {
+		return nil, fmt.Errorf("unexpected issuer: %s", claims.Issuer)
+	}
+	if claims.Type != "user_session" {
+		return nil, fmt.Errorf("invalid session token type: %s", claims.Type)
+	}
+	if claims.ID == "" {
+		return nil, fmt.Errorf("missing session jti")
+	}
 
 	return claims, nil
 }

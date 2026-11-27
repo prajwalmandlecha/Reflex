@@ -4,30 +4,8 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { Panel } from '@/components/gov/panel';
 import { StatusBadge } from '@/components/gov/status-badge';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Switch } from '@/components/ui/switch';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,17 +17,26 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import type { BankConnection, BankTool } from '@/lib/types';
+import type { BankConnection } from '@/lib/types';
 import { formatRelative } from '@/lib/format';
 import { api } from '@/lib/api';
+import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/lib/auth-context';
-import { Plus, Check, RefreshCw, Server, AlertCircle, FileUp, Link2, Plug, Loader2, Trash2, Pencil } from 'lucide-react';
-
-const sourceTypeLabel: Record<string, string> = {
-  native_mcp: 'Native MCP',
-  openapi: 'OpenAPI Virtualized',
-  manual: 'Manual',
-};
+import {
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Server,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import { authTypeLabel, sourceTypeLabel } from './bank-connections/constants';
+import {
+  EditConnectionDialog,
+  RegisterConnectionDialog,
+} from './bank-connections/connection-dialogs';
+import { ToolRow } from './bank-connections/tool-row';
 
 export function BankConnectionsView({
   connections,
@@ -61,6 +48,7 @@ export function BankConnectionsView({
   onRefresh?: () => void;
 }) {
   const { hasPermission } = useAuth();
+  const { toast } = useToast();
   const canCreate = hasPermission('bank:create');
   const canUpdate = hasPermission('bank:update');
   const canDelete = hasPermission('bank:delete');
@@ -69,34 +57,67 @@ export function BankConnectionsView({
   const [showWizard, setShowWizard] = useState(false);
   const [editingConn, setEditingConn] = useState<BankConnection | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const handleSync = async (id: string) => {
-    setSyncingId(id);
+  const handleSync = async (conn: BankConnection) => {
+    setSyncingId(conn.id);
     try {
-      await api.syncBankConnection(id);
-      if (onRefresh) onRefresh();
+      const updated = await api.syncBankConnection(conn.id);
+      toast({
+        title: `Synced ${conn.name}`,
+        description:
+          updated.status === 'connected'
+            ? `Status: connected · ${updated.tool_count ?? updated.tools?.length ?? 0} tools discovered.`
+            : `Upstream probe returned status "${updated.status}".`,
+        variant: updated.status === 'error' ? 'destructive' : 'default',
+      });
+      onRefresh?.();
     } catch (err: any) {
-      alert(`Failed to re-sync connection: ${err.message || 'Unknown error'}`);
+      toast({
+        title: `Sync failed for ${conn.name}`,
+        description: err?.message || 'Unable to probe downstream server.',
+        variant: 'destructive',
+      });
     } finally {
       setSyncingId(null);
     }
   };
 
+  const handleDelete = async (conn: BankConnection) => {
+    setDeletingId(conn.id);
+    try {
+      await api.deleteBankConnection(conn.id);
+      toast({
+        title: `Removed ${conn.name}`,
+        description: 'Connection and its tool registrations have been removed.',
+      });
+      onRefresh?.();
+    } catch (err: any) {
+      toast({
+        title: `Failed to remove ${conn.name}`,
+        description: err?.message || 'Unknown error',
+        variant: 'destructive',
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4 p-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-mono text-sm text-ink-primary">
-            Bank Connections & MCP Servers
+          <h2 className="text-sm font-semibold text-ink-primary">
+            Bank Connections &amp; MCP Servers
           </h2>
           <p className="font-sans text-xs text-ink-secondary">
-            Manage connected financial APIs and Model Context Protocol tool servers.
+            Manage connected financial APIs, exposed tools, and per-tool PII redaction rules.
           </p>
         </div>
         {canCreate && (
           <Button
             onClick={() => setShowWizard(true)}
-            className="border border-accent/30 bg-accent/10 text-accent hover:bg-accent/20"
+            className="border border-accent/30 bg-accent/10 font-sans text-xs text-accent hover:bg-accent/20"
           >
             <Plus className="mr-1.5 h-4 w-4" />
             Add connection
@@ -106,761 +127,292 @@ export function BankConnectionsView({
 
       {connections.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {connections.map((conn) => (
-            <Panel key={conn.id}>
-              <div className="flex items-start justify-between gap-3 border-b border-white/5 p-4">
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded border border-white/[0.06] bg-white/5 font-mono text-xs font-bold text-accent">
-                    <Server className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate font-mono text-sm font-semibold text-ink-primary">
-                      {conn.name}
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-secondary">
-                      <span>{conn.sourceType === 'native_mcp' ? 'Native MCP' : 'OpenAPI Proxy'}</span>
-                      <span>·</span>
-                      <span>{conn.toolCount || (conn.tools ? conn.tools.length : 0)} tools</span>
-                      {conn.sourceType === 'native_mcp' && (
-                        <>
-                          <span>·</span>
-                          <span>{conn.resourceCount || (conn.resources ? conn.resources.length : 0)} resources</span>
-                          <span>·</span>
-                          <span>{conn.promptCount || (conn.prompts ? conn.prompts.length : 0)} prompts</span>
-                        </>
-                      )}
-                      {conn.lastSync && (
-                        <>
-                          <span>·</span>
-                          <span>synced {formatRelative(conn.lastSync)}</span>
-                        </>
-                      )}
-                    </div>
-                    {conn.mcpUrl && (
-                      <div className="mt-1 text-xs text-ink-secondary/70 truncate max-w-sm">
-                        {conn.mcpUrl}
-                      </div>
-                    )}
-                    {conn.baseUrl && !conn.mcpUrl && (
-                      <div className="mt-1 text-xs text-ink-secondary/70 truncate max-w-sm">
-                        REST: {conn.baseUrl}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {canUpdate && (
-                    <button
-                      onClick={() => setEditingConn(conn)}
-                      className="flex h-7 w-7 items-center justify-center rounded border border-white/[0.06] bg-white/5 text-ink-secondary transition-colors hover:border-accent/30 hover:bg-accent/10 hover:text-accent cursor-pointer"
-                      title="Edit connection — update URL, credentials, or auth type"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                  {canProbe && (
-                    <button
-                      disabled={syncingId === conn.id}
-                      onClick={() => handleSync(conn.id)}
-                      className="flex h-7 w-7 items-center justify-center rounded border border-white/[0.06] bg-white/5 text-ink-secondary transition-colors hover:border-accent/30 hover:bg-accent/10 hover:text-accent cursor-pointer disabled:opacity-50"
-                      title="Reload — re-probe the server and re-discover tools & status"
-                    >
-                      <RefreshCw className={cn('h-3.5 w-3.5', syncingId === conn.id && 'animate-spin')} />
-                    </button>
-                  )}
-                  <StatusBadge status={conn.status} />
-                </div>
-              </div>
+          {connections.map((conn) => {
+            const tools = conn.tools ?? [];
+            const exposedCount = tools.filter((t) => t.exposed).length;
+            const redactedToolCount = tools.filter(
+              (t) =>
+                (t.redact_request_keys?.length || 0) +
+                  (t.redact_response_keys?.length || 0) >
+                0
+            ).length;
 
-              {(conn.tools?.length ?? 0) > 0 ? (
-                <div className="p-3">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="text-xs text-ink-secondary">
-                      Exposed MCP Tools ({conn.tools?.filter((t) => t.exposed).length} / {conn.tools?.length})
+            return (
+              <Panel key={conn.id} className="overflow-hidden">
+                <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] p-4">
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded border border-white/[0.08] bg-white/[0.04] text-accent">
+                      <Server className="h-4 w-4" />
                     </div>
-                  </div>
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                    <TooltipProvider delayDuration={200}>
-                      {conn.tools?.map((tool) => (
-                        <ToolRow key={tool.id} tool={tool} onRefresh={onRefresh} />
-                      ))}
-                    </TooltipProvider>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-6 text-center font-mono text-xs text-ink-secondary">
-                  {conn.status === 'pending'
-                    ? 'Awaiting configuration — complete setup to expose tools.'
-                    : conn.status === 'error'
-                    ? 'Upstream unreachable — check the server URL and re-sync.'
-                    : 'No tools registered for this server.'}
-                </div>
-              )}
-
-              {conn.sourceType === 'native_mcp' && (conn.resources?.length ?? 0) > 0 && (
-                <div className="border-t border-white/5 p-3">
-                  <div className="text-xs text-ink-secondary mb-2">
-                    MCP Resources ({conn.resources?.filter((r) => r.exposed).length} / {conn.resources?.length})
-                  </div>
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                    {conn.resources?.map((res) => (
-                      <div key={res.id} className="flex items-center gap-2 border border-white/5 bg-white/[0.02] p-1.5 rounded">
-                        <span className="rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold bg-sky-500/15 text-sky-400">
-                          RES
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-mono text-sm font-semibold text-ink-primary">
+                        {conn.name}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-sans text-xs text-ink-secondary">
+                        <span className="whitespace-nowrap rounded border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[11px] font-medium text-ink-primary/90">
+                          {sourceTypeLabel[conn.sourceType] ?? conn.sourceType}
                         </span>
-                        <span className="font-mono text-xs text-ink-primary font-medium">{res.name || res.uri}</span>
-                        <span className="truncate text-xs text-ink-secondary flex-1">{res.uri}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {conn.sourceType === 'native_mcp' && (conn.prompts?.length ?? 0) > 0 && (
-                <div className="border-t border-white/5 p-3">
-                  <div className="text-xs text-ink-secondary mb-2">
-                    MCP Prompts ({conn.prompts?.filter((p) => p.exposed).length} / {conn.prompts?.length})
-                  </div>
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                    {conn.prompts?.map((pr) => (
-                      <div key={pr.id} className="flex items-center gap-2 border border-white/5 bg-white/[0.02] p-1.5 rounded">
-                        <span className="rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold bg-violet-500/15 text-violet-400">
-                          PROMPT
+                        <span className="whitespace-nowrap">
+                          {conn.toolCount || tools.length} tools
                         </span>
-                        <span className="font-mono text-xs text-ink-primary font-medium">{pr.name}</span>
-                        <span className="truncate text-xs text-ink-secondary flex-1">{pr.description}</span>
+                        {conn.sourceType === 'native_mcp' && (
+                          <>
+                            <span className="whitespace-nowrap">
+                              {conn.resourceCount || (conn.resources ? conn.resources.length : 0)} resources
+                            </span>
+                            <span className="whitespace-nowrap">
+                              {conn.promptCount || (conn.prompts ? conn.prompts.length : 0)} prompts
+                            </span>
+                          </>
+                        )}
+                        {conn.authType && (
+                          <span className="whitespace-nowrap">
+                            {authTypeLabel[conn.authType] ?? conn.authType} auth
+                          </span>
+                        )}
+                        {conn.lastSync && (
+                          <span className="whitespace-nowrap text-ink-secondary/80">
+                            Synced {formatRelative(conn.lastSync)}
+                          </span>
+                        )}
                       </div>
-                    ))}
+                      {conn.mcpUrl && (
+                        <div
+                          className="mt-1 max-w-sm truncate font-mono text-xs text-ink-secondary/75"
+                          title={conn.mcpUrl}
+                        >
+                          {conn.mcpUrl}
+                        </div>
+                      )}
+                      {conn.baseUrl && !conn.mcpUrl && (
+                        <div
+                          className="mt-1 max-w-sm truncate font-mono text-xs text-ink-secondary/75"
+                          title={conn.baseUrl}
+                        >
+                          REST: {conn.baseUrl}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
-
-              <div className="flex items-center justify-end border-t border-white/5 p-2 bg-white/[0.01]">
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 font-mono text-[11px] text-rose-400 hover:bg-rose-500/10 cursor-pointer"
-                    >
-                      <Trash2 className="mr-1 h-3 w-3" /> Remove Server Connection
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent className="border-white/[0.06] bg-slate-950 text-white">
-                    <AlertDialogHeader>
-                      <AlertDialogTitle className="font-mono text-sm text-rose-400">
-                        Remove Connection '{conn.name}'?
-                      </AlertDialogTitle>
-                      <AlertDialogDescription className="font-sans text-xs text-ink-secondary">
-                        This will permanently remove this MCP connection registration and unregister all associated tools from the gateway proxy.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel className="border-white/[0.06] bg-transparent text-ink-secondary font-mono text-xs">
-                        Cancel
-                      </AlertDialogCancel>
-                      <AlertDialogAction
-                        onClick={async () => {
-                          try {
-                            await api.deleteBankConnection(conn.id);
-                            if (onRefresh) onRefresh();
-                          } catch (err: any) {
-                            alert(`Failed to delete connection: ${err.message || 'Unknown error'}`);
-                          }
-                        }}
-                        className="bg-rose-600 text-white hover:bg-rose-500 font-mono text-xs"
+                  <div className="flex shrink-0 items-center gap-2">
+                    {canUpdate && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingConn(conn)}
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded border border-white/[0.08] bg-white/[0.04] text-ink-secondary transition-colors hover:border-accent/30 hover:bg-accent/10 hover:text-accent"
+                        aria-label={`Edit ${conn.name}`}
+                        title="Edit connection details & credentials"
                       >
-                        Remove Connection
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </div>
-            </Panel>
-          ))}
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {canProbe && (
+                      <button
+                        type="button"
+                        disabled={syncingId === conn.id}
+                        onClick={() => handleSync(conn)}
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded border border-white/[0.08] bg-white/[0.04] text-ink-secondary transition-colors hover:border-accent/30 hover:bg-accent/10 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                        aria-label={`Re-sync ${conn.name}`}
+                        title="Re-sync server & discover tools"
+                      >
+                        <RefreshCw
+                          className={cn(
+                            'h-3.5 w-3.5',
+                            syncingId === conn.id && 'animate-spin'
+                          )}
+                        />
+                      </button>
+                    )}
+                    <StatusBadge status={conn.status} />
+                  </div>
+                </div>
+
+                {tools.length > 0 ? (
+                  <div className="p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <div className="font-sans text-xs text-ink-secondary">
+                        Tools ({exposedCount} / {tools.length} exposed)
+                      </div>
+                      {redactedToolCount > 0 && (
+                        <span className="inline-flex items-center gap-1 font-sans text-[11px] text-accent">
+                          <ShieldCheck className="h-3 w-3" />
+                          {redactedToolCount} with custom redaction
+                        </span>
+                      )}
+                    </div>
+                    <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                      <TooltipProvider delayDuration={200}>
+                        {tools.map((tool) => (
+                          <ToolRow
+                            key={tool.id}
+                            tool={tool}
+                            canUpdate={canUpdate}
+                            onRefresh={onRefresh}
+                          />
+                        ))}
+                      </TooltipProvider>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-6 text-center font-sans text-xs text-ink-secondary">
+                    {conn.status === 'pending'
+                      ? 'Awaiting configuration — complete setup to expose tools.'
+                      : conn.status === 'error'
+                        ? 'Upstream unreachable — verify the endpoint URL and re-sync.'
+                        : 'No tools discovered for this server.'}
+                  </div>
+                )}
+
+                {conn.sourceType === 'native_mcp' &&
+                  (conn.resources?.length ?? 0) > 0 && (
+                    <div className="border-t border-white/[0.08] p-3">
+                      <div className="mb-2 font-sans text-xs text-ink-secondary">
+                        MCP Resources ({conn.resources?.length})
+                      </div>
+                      <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                        {conn.resources?.map((res) => (
+                          <div
+                            key={res.id}
+                            className="flex items-center gap-2 rounded border border-white/[0.08] bg-white/[0.02] p-1.5"
+                          >
+                            <span className="shrink-0 rounded border border-accent/25 bg-accent/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-accent">
+                              RES
+                            </span>
+                            <span className="shrink-0 font-mono text-xs font-medium text-ink-primary">
+                              {res.name || res.uri}
+                            </span>
+                            <span
+                              className="flex-1 truncate font-mono text-xs text-ink-secondary"
+                              title={res.uri}
+                            >
+                              {res.uri}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                {conn.sourceType === 'native_mcp' &&
+                  (conn.prompts?.length ?? 0) > 0 && (
+                    <div className="border-t border-white/[0.08] p-3">
+                      <div className="mb-2 font-sans text-xs text-ink-secondary">
+                        MCP Prompts ({conn.prompts?.length})
+                      </div>
+                      <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                        {conn.prompts?.map((pr) => (
+                          <div
+                            key={pr.id}
+                            className="flex items-center gap-2 rounded border border-white/[0.08] bg-white/[0.02] p-1.5"
+                          >
+                            <span className="shrink-0 rounded border border-white/[0.12] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-primary">
+                              PROMPT
+                            </span>
+                            <span className="shrink-0 font-mono text-xs font-medium text-ink-primary">
+                              {pr.name}
+                            </span>
+                            <span
+                              className="flex-1 truncate font-sans text-xs text-ink-secondary"
+                              title={pr.description}
+                            >
+                              {pr.description}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                {canDelete && (
+                  <div className="flex items-center justify-end border-t border-white/[0.08] bg-white/[0.01] p-2">
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={deletingId === conn.id}
+                          className="h-7 cursor-pointer px-2 font-sans text-[11px] text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+                        >
+                          <Trash2 className="mr-1 h-3 w-3" />
+                          Remove connection
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent className="border-white/[0.08] bg-slate-950 text-ink-primary">
+                        <AlertDialogHeader>
+                          <AlertDialogTitle className="font-sans text-sm font-semibold text-rose-400">
+                            Remove connection &lsquo;{conn.name}&rsquo;?
+                          </AlertDialogTitle>
+                          <AlertDialogDescription className="font-sans text-xs text-ink-secondary">
+                            This will permanently remove this connection and unregister all associated tools from the gateway proxy.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel className="border-white/[0.08] bg-transparent font-sans text-xs text-ink-secondary hover:bg-white/[0.05] hover:text-ink-primary">
+                            Cancel
+                          </AlertDialogCancel>
+                          <AlertDialogAction
+                            onClick={() => handleDelete(conn)}
+                            className="bg-signal-stopped font-sans text-xs font-medium text-white hover:bg-signal-stopped/90"
+                          >
+                            Remove connection
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  </div>
+                )}
+              </Panel>
+            );
+          })}
         </div>
       ) : isLoading ? (
         <Panel className="p-12 text-center">
-          <Loader2 className="mx-auto h-8 w-8 animate-spin text-accent/70 mb-3" />
-          <h3 className="font-mono text-sm text-ink-primary font-semibold">
+          <Loader2 className="mx-auto mb-3 h-8 w-8 animate-spin text-accent/70" />
+          <h3 className="font-sans text-sm font-semibold text-ink-primary">
             Loading Bank Connections
           </h3>
-          <p className="mt-1 font-sans text-xs text-ink-secondary max-w-sm mx-auto">
-            Fetching registered MCP servers and OpenAPI connections.
+          <p className="mx-auto mt-1 max-w-sm font-sans text-xs text-ink-secondary">
+            Fetching registered MCP servers and virtualized OpenAPI connections.
           </p>
         </Panel>
       ) : (
         <Panel className="p-12 text-center">
-          <Server className="mx-auto h-8 w-8 text-ink-secondary/40 mb-3" />
-          <h3 className="font-mono text-sm text-ink-primary font-semibold">
+          <Server className="mx-auto mb-3 h-8 w-8 text-ink-secondary/40" />
+          <h3 className="font-sans text-sm font-semibold text-ink-primary">
             No Bank Connections Registered
           </h3>
-          <p className="mt-1 font-sans text-xs text-ink-secondary max-w-sm mx-auto">
-            Connect a native Model Context Protocol (MCP) server or virtualize an existing OpenAPI REST API to start exposing tool endpoints.
+          <p className="mx-auto mt-1 max-w-sm font-sans text-xs text-ink-secondary">
+            Connect a native Model Context Protocol (MCP) server or virtualize an OpenAPI REST specification to expose governed tools.
           </p>
-          <Button
-            onClick={() => setShowWizard(true)}
-            className="mt-4 border border-accent/30 bg-accent/10 text-accent hover:bg-accent/20 font-mono text-xs"
-          >
-            <Plus className="mr-1.5 h-4 w-4" />
-            Add Connection
-          </Button>
+          {canCreate && (
+            <Button
+              onClick={() => setShowWizard(true)}
+              className="mt-4 border border-accent/30 bg-accent/10 font-sans text-xs text-accent hover:bg-accent/20"
+            >
+              <Plus className="mr-1.5 h-4 w-4" />
+              Add connection
+            </Button>
+          )}
         </Panel>
       )}
 
-      <Dialog open={showWizard} onOpenChange={setShowWizard}>
-        <DialogContent className="max-w-2xl border-white/[0.06] bg-slate-950 text-white">
-          <DialogHeader>
-            <DialogTitle className="font-mono text-sm text-ink-primary">
-              Register Bank Connection / MCP Server
-            </DialogTitle>
-          </DialogHeader>
-          <RegisterConnectionForm
-            onComplete={() => {
-              setShowWizard(false);
-              if (onRefresh) onRefresh();
-            }}
-          />
-        </DialogContent>
-      </Dialog>
+      <RegisterConnectionDialog
+        open={showWizard}
+        onOpenChange={setShowWizard}
+        onComplete={() => {
+          setShowWizard(false);
+          onRefresh?.();
+        }}
+      />
 
-      <Dialog open={!!editingConn} onOpenChange={(open) => !open && setEditingConn(null)}>
-        <DialogContent className="max-w-2xl border-white/[0.06] bg-slate-950 text-white">
-          <DialogHeader>
-            <DialogTitle className="font-mono text-sm text-ink-primary">
-              Edit Connection — {editingConn?.name}
-            </DialogTitle>
-          </DialogHeader>
-          {editingConn && (
-            <EditConnectionForm
-              conn={editingConn}
-              onComplete={() => {
-                setEditingConn(null);
-                if (onRefresh) onRefresh();
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-function EditConnectionForm({
-  conn,
-  onComplete,
-}: {
-  conn: BankConnection;
-  onComplete: () => void;
-}) {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [authType, setAuthType] = useState(conn.authType || 'none');
-  const [token, setToken] = useState('');
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
-    try {
-      await api.updateBankConnection(conn.id, {
-        credential_type: authType,
-        credentials: authType !== 'none' && token ? token : undefined,
-      });
-      onComplete();
-    } catch (err: any) {
-      setError(err.message || 'Failed to update connection');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-3 pt-2">
-      <div className="rounded border border-white/[0.06] bg-white/[0.02] p-3 text-xs text-ink-secondary">
-        <div>Type: <span className="text-ink-primary">{conn.sourceType === 'native_mcp' ? 'Native MCP' : 'OpenAPI Virtualized'}</span></div>
-        {conn.mcpUrl && <div>URL: <span className="text-ink-primary">{conn.mcpUrl}</span></div>}
-        {conn.baseUrl && !conn.mcpUrl && <div>Base URL: <span className="text-ink-primary">{conn.baseUrl}</span></div>}
-        <div className="mt-1 text-[11px] text-ink-secondary/70">
-          Credentials are encrypted at rest and injected by the gateway at call time — agents never see them.
-        </div>
-      </div>
-
-      {error && (
-        <div className="flex items-center gap-2 border border-rose-500/30 bg-rose-500/10 p-3 rounded text-xs font-mono text-rose-400">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label className="text-xs text-ink-secondary">Authentication</Label>
-          <Select value={authType} onValueChange={setAuthType}>
-            <SelectTrigger className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="border-white/[0.06] bg-slate-900 text-white font-mono text-xs">
-              <SelectItem value="none">None / Public</SelectItem>
-              <SelectItem value="bearer">Bearer Token</SelectItem>
-              <SelectItem value="api_key">API Key Header</SelectItem>
-              <SelectItem value="basic">Basic Auth</SelectItem>
-              <SelectItem value="header">Custom Header</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        {authType !== 'none' && (
-          <div>
-            <Label className="text-xs text-ink-secondary">
-              {authType === 'header' ? 'Header (Name: value)' : 'Secret / Token'}
-            </Label>
-            <Input
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder={authType === 'header' ? 'X-Api-Key: secret' : '••••••••••••'}
-              className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs"
-              required
-            />
-          </div>
-        )}
-      </div>
-
-      <div className="flex justify-end gap-2 pt-3">
-        <Button
-          type="button"
-          onClick={onComplete}
-          className="border border-white/[0.06] bg-transparent text-ink-secondary hover:bg-white/5 font-mono text-xs"
-        >
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          disabled={loading}
-          className="bg-cyan-500 text-slate-950 hover:bg-cyan-400 font-mono text-xs font-semibold px-5 h-8"
-        >
-          {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Check className="h-4 w-4 mr-2" />}
-          Save Credentials
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function methodColor(method: string): string {
-  switch (method.toUpperCase()) {
-    case 'GET': return 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
-    case 'POST': return 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20';
-    case 'DELETE': return 'bg-rose-500/10 text-rose-400 border border-rose-500/20';
-    case 'PUT': return 'bg-amber-500/10 text-amber-400 border border-amber-500/20';
-    default: return 'bg-purple-500/10 text-purple-400 border border-purple-500/20';
-  }
-}
-
-/** Single tool row with proper redaction toggle UX. */
-function ToolRow({ tool, onRefresh }: { tool: BankTool; onRefresh?: () => void }) {
-  const [updating, setUpdating] = useState(false);
-  const [error, setError] = useState('');
-
-
-  const toggleExposed = async () => {
-    setError('');
-    setUpdating(true);
-    try {
-      await api.updateTool(Number(tool.id), { exposed: !tool.exposed });
-      if (onRefresh) onRefresh();
-    } catch (err: any) {
-      setError(err?.message || 'Failed to update tool');
-    } finally {
-      setUpdating(false);
-    }
-  };
-
-
-  return (
-    <div className="space-y-1">
-      <div
-        className={cn(
-          'flex items-center gap-2 border bg-white/[0.02] p-1.5 rounded transition-colors',
-          'border-white/5'
-        )}
-      >
-        <span className={cn('rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold shrink-0', methodColor(tool.method || 'GET'))}>
-          {tool.method || 'MCP'}
-        </span>
-        <span className="font-mono text-xs text-ink-primary font-medium shrink-0">{tool.name}</span>
-        <span className="truncate text-xs text-ink-secondary flex-1">{tool.path || tool.description}</span>
-
-        {/* Expose control — labeled switch: state + affordance are the same widget */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <Switch
-                checked={tool.exposed}
-                onCheckedChange={toggleExposed}
-                disabled={updating}
-                className="data-[state=checked]:bg-emerald-500 data-[state=unchecked]:bg-white/10"
-              />
-              <span
-                className={cn(
-                  'w-12 font-mono text-[11px] font-semibold uppercase tracking-wider',
-                  tool.exposed ? 'text-emerald-400' : 'text-ink-secondary/60'
-                )}
-              >
-                {tool.exposed ? 'Live' : 'Hidden'}
-              </span>
-            </div>
-          </TooltipTrigger>
-          <TooltipContent
-            side="top"
-            className="max-w-[220px] border-white/[0.06] bg-slate-900 text-white font-sans text-[11px] leading-snug"
-          >
-            {tool.exposed
-              ? 'Tool is live — agents can call it. Toggle to hide.'
-              : 'Tool is hidden from agents. Toggle to expose.'}
-          </TooltipContent>
-        </Tooltip>
-
-
-      </div>
-      {error && (
-        <div className="flex items-center gap-1.5 px-1.5 font-mono text-[11px] text-signal-stopped">
-          <AlertCircle className="h-3 w-3 shrink-0" />
-          {error}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function RegisterConnectionForm({ onComplete }: { onComplete: () => void }) {
-  const [sourceType, setSourceType] = useState<'native_mcp' | 'openapi'>('native_mcp');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  // Native MCP Form Fields
-  const [mcpName, setMcpName] = useState('');
-  const [mcpUrl, setMcpUrl] = useState('');
-  const [mcpAuthType, setMcpAuthType] = useState('none');
-  const [mcpToken, setMcpToken] = useState('');
-
-  // OpenAPI Form Fields
-  const [apiName, setApiName] = useState('');
-  const [apiBaseUrl, setApiBaseUrl] = useState('');
-  const [apiAuthType, setApiAuthType] = useState('none');
-  const [apiToken, setApiToken] = useState('');
-  const [specInputMode, setSpecInputMode] = useState<'url' | 'raw'>('raw');
-  const [specUrl, setSpecUrl] = useState('');
-  const [specRaw, setSpecRaw] = useState('');
-
-  const handleNativeMcpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    if (!mcpName || !mcpUrl) {
-      setError('Please provide Name and MCP Server URL.');
-      return;
-    }
-    setLoading(true);
-    try {
-      // Status is derived by the backend from a live discovery probe — never asserted here.
-      // id is derived from the name (slugified) by the backend when omitted.
-      await api.createBankConnection({
-        name: mcpName,
-        source_type: 'native_mcp',
-        sourceType: 'native_mcp',
-        mcp_url: mcpUrl.trim(),
-        mcpUrl: mcpUrl.trim(),
-        credential_type: mcpAuthType,
-        credentials: mcpAuthType !== 'none' && mcpToken ? mcpToken : undefined,
-      } as any);
-      onComplete();
-    } catch (err: any) {
-      setError(err.message || 'Failed to register native MCP server');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleOpenApiSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    // id is derived from the connection name (slugified) when omitted.
-    const connId = apiName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    if (!apiName || !connId) {
-      setError('Please provide Connection Name.');
-      return;
-    }
-
-    let specText = specRaw;
-    if (specInputMode === 'url') {
-      if (!specUrl) {
-        setError('Please provide OpenAPI Spec URL.');
-        return;
-      }
-      try {
-        setLoading(true);
-        const res = await fetch(specUrl);
-        specText = await res.text();
-      } catch (err: any) {
-        setError(`Failed to fetch spec from URL: ${err.message}`);
-        setLoading(false);
-        return;
-      }
-    }
-
-    if (!specText.trim()) {
-      setError('OpenAPI Spec content cannot be empty.');
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    try {
-      await api.registerOpenAPISpec(
-        connId,
-        specText,
-        apiBaseUrl || undefined,
-        apiName || undefined,
-        apiAuthType,
-        apiAuthType !== 'none' && apiToken ? apiToken : undefined,
-      );
-      onComplete();
-    } catch (err: any) {
-      setError(err.message || 'Failed to register OpenAPI spec');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="space-y-4 pt-2">
-      {/* 2-Option Source Selection */}
-      <div>
-        <Label className="text-xs text-ink-secondary mb-2 block">
-          Registration Type
-        </Label>
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => { setSourceType('native_mcp'); setError(''); }}
-            className={cn(
-              'flex flex-col items-center gap-1.5 border p-4 transition-[background-color,border-color,color] rounded',
-              sourceType === 'native_mcp'
-                ? 'border-cyan-500 bg-cyan-500/10 text-cyan-400 font-semibold'
-                : 'border-white/[0.06] bg-white/[0.02] text-ink-secondary hover:text-ink-primary hover:border-white/20'
-            )}
-          >
-            <Link2 className="h-6 w-6" />
-            <span className="font-mono text-xs uppercase tracking-wider">1. Native MCP Server</span>
-            <span className="font-sans text-[11px] text-ink-secondary text-center">Connect an existing MCP server directly via URL</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => { setSourceType('openapi'); setError(''); }}
-            className={cn(
-              'flex flex-col items-center gap-1.5 border p-4 transition-[background-color,border-color,color] rounded',
-              sourceType === 'openapi'
-                ? 'border-cyan-500 bg-cyan-500/10 text-cyan-400 font-semibold'
-                : 'border-white/[0.06] bg-white/[0.02] text-ink-secondary hover:text-ink-primary hover:border-white/20'
-            )}
-          >
-            <FileUp className="h-6 w-6" />
-            <span className="font-mono text-xs uppercase tracking-wider">2. Virtualize OpenAPI REST</span>
-            <span className="font-sans text-[11px] text-ink-secondary text-center">Convert REST endpoints into governed MCP tools</span>
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="flex items-center gap-2 border border-rose-500/30 bg-rose-500/10 p-3 rounded text-xs font-mono text-rose-400">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Option 1: Native MCP Form */}
-      {sourceType === 'native_mcp' && (
-        <form onSubmit={handleNativeMcpSubmit} className="space-y-3 pt-2">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label className="text-xs text-ink-secondary">Server Name</Label>
-              <Input
-                value={mcpName}
-                onChange={(e) => setMcpName(e.target.value)}
-                placeholder="e.g. Bank of Anthos Payments"
-                className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs"
-                required
-              />
-              <p className="mt-1 text-xs text-ink-secondary">
-                ID: <span className="text-cyan-400">{mcpName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || '—'}</span>
-              </p>
-            </div>
-          </div>
-
-          <div>
-            <Label className="text-xs text-ink-secondary">Target MCP Server URL</Label>
-            <Input
-              value={mcpUrl}
-              onChange={(e) => setMcpUrl(e.target.value)}
-              placeholder="https://your-mcp-server.example.com/mcp"
-              className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs"
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label className="text-xs text-ink-secondary">Authentication</Label>
-              <Select value={mcpAuthType} onValueChange={setMcpAuthType}>
-                <SelectTrigger className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="border-white/[0.06] bg-slate-900 text-white font-mono text-xs">
-                  <SelectItem value="none">None / Public</SelectItem>
-                  <SelectItem value="bearer">Bearer Token</SelectItem>
-                  <SelectItem value="api_key">API Key Header</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {mcpAuthType !== 'none' && (
-              <div>
-                <Label className="text-xs text-ink-secondary">Secret / Token</Label>
-                <Input
-                  type="password"
-                  value={mcpToken}
-                  onChange={(e) => setMcpToken(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs"
-                />
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-end pt-3">
-            <Button
-              type="submit"
-              disabled={loading}
-              className="bg-cyan-500 text-slate-950 hover:bg-cyan-400 font-mono text-xs font-semibold px-5 h-8"
-            >
-              {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Plug className="h-4 w-4 mr-2" />}
-              Connect MCP Server
-            </Button>
-          </div>
-        </form>
-      )}
-
-      {/* Option 2: OpenAPI Spec Virtualization Form */}
-      {sourceType === 'openapi' && (
-        <form onSubmit={handleOpenApiSubmit} className="space-y-3 pt-2">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label className="text-xs text-ink-secondary">Service Name</Label>
-              <Input
-                value={apiName}
-                onChange={(e) => setApiName(e.target.value)}
-                placeholder="e.g. Core Banking REST API"
-                className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs"
-                required
-              />
-              <p className="mt-1 text-xs text-ink-secondary">
-                ID: <span className="text-cyan-400">{apiName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || '—'}</span>
-              </p>
-            </div>
-          </div>
-
-          <div>
-            <Label className="text-xs text-ink-secondary">Base REST API URL</Label>
-            <Input
-              value={apiBaseUrl}
-              onChange={(e) => setApiBaseUrl(e.target.value)}
-              placeholder="https://your-api.example.com"
-              className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label className="text-xs text-ink-secondary">Authentication</Label>
-              <Select value={apiAuthType} onValueChange={setApiAuthType}>
-                <SelectTrigger className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="border-white/[0.06] bg-slate-900 text-white font-mono text-xs">
-                  <SelectItem value="none">None / Public</SelectItem>
-                  <SelectItem value="bearer">Bearer Token</SelectItem>
-                  <SelectItem value="api_key">API Key Header</SelectItem>
-                  <SelectItem value="basic">Basic Auth</SelectItem>
-                  <SelectItem value="header">Custom Header</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {apiAuthType !== 'none' && (
-              <div>
-                <Label className="text-xs text-ink-secondary">
-                  {apiAuthType === 'header' ? 'Header (Name: value)' : 'Secret / Token'}
-                </Label>
-                <Input
-                  type="password"
-                  value={apiToken}
-                  onChange={(e) => setApiToken(e.target.value)}
-                  placeholder={apiAuthType === 'header' ? 'X-Api-Key: secret' : '••••••••••••'}
-                  className="mt-1 border-white/[0.06] bg-white/5 font-mono text-xs"
-                />
-              </div>
-            )}
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <Label className="text-xs text-ink-secondary">OpenAPI Specification</Label>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setSpecInputMode('raw')}
-                  className={cn('px-2 py-0.5 font-mono text-[11px] rounded', specInputMode === 'raw' ? 'bg-cyan-500/20 text-cyan-400' : 'text-ink-secondary')}
-                >
-                  Raw Spec (JSON/YAML)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSpecInputMode('url')}
-                  className={cn('px-2 py-0.5 font-mono text-[11px] rounded', specInputMode === 'url' ? 'bg-cyan-500/20 text-cyan-400' : 'text-ink-secondary')}
-                >
-                  Spec URL
-                </button>
-              </div>
-            </div>
-
-            {specInputMode === 'raw' ? (
-              <Textarea
-                value={specRaw}
-                onChange={(e) => setSpecRaw(e.target.value)}
-                placeholder='{"openapi": "3.0.0", "info": {"title": "Bank REST API"}, "paths": {...}}'
-                className="h-36 border-white/[0.06] bg-white/5 font-mono text-[11px] leading-relaxed"
-              />
-            ) : (
-              <Input
-                value={specUrl}
-                onChange={(e) => setSpecUrl(e.target.value)}
-                placeholder="https://api.bank.example/v1/openapi.json"
-                className="border-white/[0.06] bg-white/5 font-mono text-xs"
-              />
-            )}
-          </div>
-
-          <div className="flex justify-end pt-3">
-            <Button
-              type="submit"
-              disabled={loading}
-              className="bg-cyan-500 text-slate-950 hover:bg-cyan-400 font-mono text-xs font-semibold px-5 h-8"
-            >
-              {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <FileUp className="h-4 w-4 mr-2" />}
-              Register & Virtualize Spec
-            </Button>
-          </div>
-        </form>
-      )}
+      <EditConnectionDialog
+        conn={editingConn}
+        onClose={() => setEditingConn(null)}
+        onComplete={() => {
+          setEditingConn(null);
+          onRefresh?.();
+        }}
+      />
     </div>
   );
 }

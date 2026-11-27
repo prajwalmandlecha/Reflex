@@ -50,8 +50,13 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
 # Next.js standalone output includes only the files needed at runtime.
+COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
+
+# The node image ships an unprivileged `node` user; Next may write runtime cache.
+RUN mkdir -p /app/.next/cache && chown -R node:node /app
+USER node
 
 EXPOSE 3000
 

@@ -1,13 +1,12 @@
 """User & Access Management routes (/api/v1/users)."""
 
-import json
 import uuid
 from typing import Optional
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 
 from app.auth import (
-    ROLE_PERMISSIONS, get_current_user, hash_password, log_system_action, require_permission, require_role
+    ROLE_PERMISSIONS, get_current_user, hash_password, log_system_action, require_permission
 )
 from app.database import get_pool
 
@@ -33,8 +32,11 @@ class ResetPasswordRequest(BaseModel):
 
 
 @router.get("/roles/permissions")
-async def get_roles_permissions_matrix():
-    """Return system roles and permission definitions."""
+async def get_roles_permissions_matrix(current_user: dict = Depends(get_current_user)):
+    """Return system roles and permission definitions.
+
+    Authenticated: this enumerates the platform's entire RBAC surface, so it
+    must not be readable anonymously."""
     return {
         "roles": [
             {

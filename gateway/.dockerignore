@@ -1,0 +1,6 @@
+# Prebuilt binary and local artefacts
+gateway
+gateway.exe
+.env
+*.md
+Dockerfile

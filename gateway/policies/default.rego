@@ -68,7 +68,7 @@ deny if {
 	not within_window(tw.start, tw.end)
 }
 
-reason := sprintf("action '%s' is restricted outside business hours (%s to %s UTC)", [input.action, input.constraints.time_window.start, input.constraints.time_window.end]) if {
+deny_reason contains sprintf("action '%s' is restricted outside business hours (%s to %s UTC)", [input.action, input.constraints.time_window.start, input.constraints.time_window.end]) if {
 	tw := input.constraints.time_window
 	tw.start != ""
 	tw.end != ""
@@ -84,16 +84,28 @@ deny if {
 	max_val > 0
 	pv := object.get(object.get(input, "params", {}), param_name, object.get(object.get(input, "arguments", {}), param_name, null))
 	pv != null
-	to_number(pv) > max_val
+	abs(to_number(pv)) > max_val
 }
 
-reason := sprintf("action '%s' denied: parameter '%s' value %v exceeds per-call cap %v", [input.action, param_name, pv, max_val]) if {
+deny_reason contains sprintf("action '%s' denied: parameter '%s' value %v exceeds per-call cap %v", [input.action, param_name, pv, max_val]) if {
 	some param_name, param_cfg in object.get(input.constraints, "params", {})
 	max_val := object.get(param_cfg, "max", 0)
 	max_val > 0
 	pv := object.get(object.get(input, "params", {}), param_name, object.get(object.get(input, "arguments", {}), param_name, null))
 	pv != null
-	to_number(pv) > max_val
+	abs(to_number(pv)) > max_val
+}
+
+# Aggregated reason when denied: format from deny_reason set so multiple
+# simultaneous rule violations never trigger eval_conflict_error.
+reason := concat("; ", sort(deny_reason)) if {
+	deny
+	count(deny_reason) > 0
+}
+
+reason := "denied by policy" if {
+	deny
+	count(deny_reason) == 0
 }
 
 # within_window reports whether the current UTC time falls inside [start, end].

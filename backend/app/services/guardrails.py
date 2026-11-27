@@ -90,8 +90,12 @@ async def validate_manifest(manifest: GuardrailManifest) -> GuardrailValidateRes
 
     # 2. Rule checks
     for idx, rule in enumerate(manifest.rules, 1):
-        if not rule.action:
+        if not rule.action and not rule.actions:
             errors.append(f"Rule #{idx}: action is required (use '*' for all actions)")
+        # Group references must resolve to a defined group; other names pass
+        # through as literal tool names (validated against live tools at
+        # enforcement time — the compiled deny rule just never fires for a
+        # tool that doesn't exist).
         if rule.effect not in ("allow", "deny"):
             errors.append(f"Rule #{idx}: effect must be 'allow' or 'deny'")
         for c_idx, cond in enumerate(rule.conditions, 1):
@@ -114,8 +118,9 @@ async def validate_manifest(manifest: GuardrailManifest) -> GuardrailValidateRes
     # 4. Compile to Rego and validate syntax
     compiled = ""
     try:
+        expanded_rules = _expand_manifest_rules(manifest)
         compiled = visual_rules_to_rego(
-            [r.model_dump() for r in manifest.rules],
+            expanded_rules,
             target_id=manifest.metadata.target_id,
             scope=manifest.metadata.scope,
             limits=manifest.limits,
@@ -158,11 +163,11 @@ async def assemble_manifest(scope: str, target_id: str | None = None) -> Guardra
 
         async with pool.acquire() as conn:
             class_row = await conn.fetchrow(
-                "SELECT id, name, description, default_allowed_tools, default_constraints, default_caps FROM agent_classes WHERE id = $1",
+                "SELECT id, name, description, default_allowed_tools, default_constraints, default_caps, default_rules FROM agent_classes WHERE id = $1",
                 norm_target,
             )
             policy_rows = await conn.fetch(
-                "SELECT id, name, visual_rules, rego_source FROM policies WHERE scope = 'class' AND target_id = $1 AND status = 'active' ORDER BY id ASC",
+                "SELECT id, name, visual_rules, groups, rego_source FROM policies WHERE scope = 'class' AND target_id = $1 AND status = 'active' ORDER BY id ASC",
                 norm_target,
             )
 
@@ -260,15 +265,38 @@ async def assemble_manifest(scope: str, target_id: str | None = None) -> Guardra
 
         # Assemble rules
         rules: list[GuardrailRule] = []
+        groups: dict[str, list[str]] = {}
         for pr in policy_rows:
             vr_raw = pr["visual_rules"]
             v_rules = json.loads(vr_raw) if isinstance(vr_raw, str) else (vr_raw or [])
+            g_raw = pr["groups"] if "groups" in (pr.keys() or {}) else None
+            if g_raw:
+                parsed_g = json.loads(g_raw) if isinstance(g_raw, str) else (g_raw or {})
+                for gname, members in parsed_g.items():
+                    merged = sorted(set(groups.get(gname, [])) | set(members or []))
+                    groups[gname] = merged
             for r in v_rules:
                 conds = [RuleCondition(**c) for c in r.get("conditions", [])]
                 rules.append(
                     GuardrailRule(
                         name=r.get("name", pr["name"]),
                         action=r.get("action", "*"),
+                        actions=list(r.get("actions") or []),
+                        effect=r.get("effect", "deny"),
+                        conditions=conds,
+                    )
+                )
+
+        raw_dr = class_row["default_rules"] if "default_rules" in class_row else None
+        if not rules and raw_dr:
+            d_rules = json.loads(raw_dr) if isinstance(raw_dr, str) else (raw_dr or [])
+            for r in d_rules:
+                conds = [RuleCondition(**c) for c in r.get("conditions", [])]
+                rules.append(
+                    GuardrailRule(
+                        name=r.get("name", "rule"),
+                        action=r.get("action", "*"),
+                        actions=list(r.get("actions") or []),
                         effect=r.get("effect", "deny"),
                         conditions=conds,
                     )
@@ -289,15 +317,16 @@ async def assemble_manifest(scope: str, target_id: str | None = None) -> Guardra
             rules=rules,
             limits=limits,
             shared_limits=shared_limits,
+            groups=groups,
             redaction=redaction,
         )
 
     else:
         # Scope == "global"
         async with pool.acquire() as conn:
-            fc_row = await conn.fetchrow("SELECT caps, rate_limits FROM fleet_caps WHERE id = 1")
+            fc_row = await conn.fetchrow("SELECT caps, rate_limits, fleet_rules FROM fleet_caps WHERE id = 1")
             policy_rows = await conn.fetch(
-                "SELECT id, name, visual_rules FROM policies WHERE scope = 'global' AND (target_id IS NULL OR target_id = '') AND status = 'active' ORDER BY id ASC"
+                "SELECT id, name, visual_rules, groups FROM policies WHERE scope = 'global' AND (target_id IS NULL OR target_id = '') AND status = 'active' ORDER BY id ASC"
             )
 
         caps_raw = fc_row["caps"] if fc_row else {}
@@ -332,15 +361,38 @@ async def assemble_manifest(scope: str, target_id: str | None = None) -> Guardra
             shared_limits[tool] = SharedToolLimits(caps=c_list, rate_limits=r_list)
 
         rules: list[GuardrailRule] = []
+        groups: dict[str, list[str]] = {}
         for pr in policy_rows:
             vr_raw = pr["visual_rules"]
             v_rules = json.loads(vr_raw) if isinstance(vr_raw, str) else (vr_raw or [])
+            g_raw = pr["groups"] if "groups" in (pr.keys() or {}) else None
+            if g_raw:
+                parsed_g = json.loads(g_raw) if isinstance(g_raw, str) else (g_raw or {})
+                for gname, members in parsed_g.items():
+                    merged = sorted(set(groups.get(gname, [])) | set(members or []))
+                    groups[gname] = merged
             for r in v_rules:
                 conds = [RuleCondition(**c) for c in r.get("conditions", [])]
                 rules.append(
                     GuardrailRule(
                         name=r.get("name", pr["name"]),
                         action=r.get("action", "*"),
+                        actions=list(r.get("actions") or []),
+                        effect=r.get("effect", "deny"),
+                        conditions=conds,
+                    )
+                )
+
+        raw_fr = fc_row["fleet_rules"] if (fc_row and "fleet_rules" in fc_row) else None
+        if not rules and raw_fr:
+            f_rules = json.loads(raw_fr) if isinstance(raw_fr, str) else (raw_fr or [])
+            for r in f_rules:
+                conds = [RuleCondition(**c) for c in r.get("conditions", [])]
+                rules.append(
+                    GuardrailRule(
+                        name=r.get("name", "fleet_rule"),
+                        action=r.get("action", "*"),
+                        actions=list(r.get("actions") or []),
                         effect=r.get("effect", "deny"),
                         conditions=conds,
                     )
@@ -361,6 +413,7 @@ async def assemble_manifest(scope: str, target_id: str | None = None) -> Guardra
             rules=rules,
             limits={},
             shared_limits=shared_limits,
+            groups=groups,
         )
 
 
@@ -434,32 +487,25 @@ async def split_and_apply_manifest(
                         constraints[tool_name] = tc
 
                 # Update agent_classes
+                raw_rules = [r.model_dump(exclude_none=True) for r in manifest.rules]
                 await conn.execute(
                     """
                     UPDATE agent_classes
                     SET default_allowed_tools = $1,
                         default_constraints = $2,
+                        default_rules = $3::jsonb,
                         updated_at = NOW()
-                    WHERE id = $3
+                    WHERE id = $4
                     """,
                     manifest.permissions.allowed_tools,
                     json.dumps(constraints),
+                    json.dumps(raw_rules),
                     target_id,
                 )
 
-                # Param-level redaction write-back: manifest.redaction is the
-                # source of truth for the class's tools — tools listed get the
-                # configured keys, class tools absent from the manifest are
-                # cleared (removal in YAML removes in the pipeline).
-                if manifest.permissions.allowed_tools:
-                    await conn.execute(
-                        """
-                        UPDATE tools
-                        SET redact_request_keys = '[]'::jsonb, redact_response_keys = '[]'::jsonb
-                        WHERE name = ANY($1)
-                        """,
-                        manifest.permissions.allowed_tools,
-                    )
+                # Class tools absent from manifest.redaction keep their existing
+                # redaction configuration; class-scoped imports must NOT wipe
+                # global redaction keys on shared tools used by other classes.
                 for tool_name, red in manifest.redaction.items():
                     await conn.execute(
                         """
@@ -476,49 +522,33 @@ async def split_and_apply_manifest(
                     pass
 
                 # Compile and upsert class policy
-                rule_dicts = [r.model_dump() for r in manifest.rules]
+                rule_dicts = _expand_manifest_rules(manifest)
                 rego_source = visual_rules_to_rego(
                     rule_dicts, target_id=target_id, scope="class", limits=manifest.limits
                 )
+                # Must be defined here: it lived only inside assemble_manifest,
+                # so class-scope imports/restores raised NameError before this.
+                policy_name = (target_id or "global") + "_guardrail"
 
-                existing_pol = await conn.fetchrow(
-                    "SELECT id FROM policies WHERE scope = 'class' AND target_id = $1 LIMIT 1",
+                await conn.execute(
+                    """
+                    INSERT INTO policies (name, scope, target_id, type, version, rego_source, visual_rules, groups, status)
+                    VALUES ($1, 'class', $2, 'visual', 1, $3, $4, $5::jsonb, 'active')
+                    ON CONFLICT (name, scope, COALESCE(target_id, '__global__')) DO UPDATE SET
+                        type = EXCLUDED.type,
+                        version = policies.version + 1,
+                        rego_source = EXCLUDED.rego_source,
+                        visual_rules = EXCLUDED.visual_rules,
+                        groups = EXCLUDED.groups,
+                        status = EXCLUDED.status,
+                        updated_at = NOW()
+                    """,
+                    policy_name,
                     target_id,
+                    rego_source,
+                    json.dumps(rule_dicts),
+                    json.dumps(manifest.groups),
                 )
-                if existing_pol:
-                    await conn.execute(
-                        """
-                        UPDATE policies
-                        SET name = $1,
-                            visual_rules = $2,
-                            rego_source = $3,
-                            status = 'active',
-                            updated_at = NOW()
-                        WHERE id = $4
-                        """,
-                        f"{target_id}_guardrail",
-                        json.dumps(rule_dicts),
-                        rego_source,
-                        existing_pol["id"],
-                    )
-                else:
-                    await conn.execute(
-                        """
-                        INSERT INTO policies (name, scope, target_id, type, version, rego_source, visual_rules, status)
-                        VALUES ($1, 'class', $2, 'visual', 1, $3, $4, 'active')
-                        ON CONFLICT (name, scope, COALESCE(target_id, '__global__')) DO UPDATE SET
-                            type = EXCLUDED.type,
-                            version = policies.version + 1,
-                            rego_source = EXCLUDED.rego_source,
-                            visual_rules = EXCLUDED.visual_rules,
-                            status = EXCLUDED.status,
-                            updated_at = NOW()
-                        """,
-                        f"{target_id}_guardrail",
-                        target_id,
-                        rego_source,
-                        json.dumps(rule_dicts),
-                    )
 
             else:
                 # Scope == "global"
@@ -531,23 +561,26 @@ async def split_and_apply_manifest(
                     if s_lim.rate_limits:
                         rate_limits[tool_name] = [r.model_dump() for r in s_lim.rate_limits if r.scope == "fleet"]
 
+                raw_rules = [r.model_dump(exclude_none=True) for r in manifest.rules]
                 await conn.execute(
                     """
-                    INSERT INTO fleet_caps (id, caps, rate_limits, updated_by, updated_at)
-                    VALUES (1, $1, $2, $3, NOW())
+                    INSERT INTO fleet_caps (id, caps, rate_limits, fleet_rules, updated_by, updated_at)
+                    VALUES (1, $1, $2, $3, $4, NOW())
                     ON CONFLICT (id) DO UPDATE
                     SET caps = EXCLUDED.caps,
                         rate_limits = EXCLUDED.rate_limits,
+                        fleet_rules = EXCLUDED.fleet_rules,
                         updated_by = EXCLUDED.updated_by,
                         updated_at = NOW()
                     """,
                     json.dumps(caps),
                     json.dumps(rate_limits),
+                    json.dumps(raw_rules),
                     changed_by,
                 )
 
                 # Compile and upsert global policy
-                rule_dicts = [r.model_dump() for r in manifest.rules]
+                rule_dicts = _expand_manifest_rules(manifest)
                 rego_source = visual_rules_to_rego(
                     rule_dicts, target_id=None, scope="global", limits=manifest.limits
                 )
@@ -559,18 +592,20 @@ async def split_and_apply_manifest(
                 # 'global_guardrail' row by name via ON CONFLICT.
                 await conn.execute(
                     """
-                    INSERT INTO policies (name, scope, target_id, type, version, rego_source, visual_rules, status)
-                    VALUES ('global_guardrail', 'global', NULL, 'visual', 1, $1, $2, 'active')
+                    INSERT INTO policies (name, scope, target_id, type, version, rego_source, visual_rules, groups, status)
+                    VALUES ('global_guardrail', 'global', NULL, 'visual', 1, $1, $2, $3::jsonb, 'active')
                     ON CONFLICT (name, scope, COALESCE(target_id, '__global__')) DO UPDATE SET
                         type = EXCLUDED.type,
                         version = policies.version + 1,
                         rego_source = EXCLUDED.rego_source,
                         visual_rules = EXCLUDED.visual_rules,
+                        groups = EXCLUDED.groups,
                         status = EXCLUDED.status,
                         updated_at = NOW()
                     """,
                     rego_source,
                     json.dumps(rule_dicts),
+                    json.dumps(manifest.groups),
                 )
 
             # Create version snapshot
@@ -1014,6 +1049,46 @@ async def import_fleet_document(doc: dict, changed_by: str, change_summary: str)
             "version": ver.version,
         })
     return applied
+
+
+def _resolve_rule_tools(rule: GuardrailRule, groups: dict[str, list[str]]) -> list[str]:
+    """Expand a rule's tool targets to concrete tool names.
+
+    A rule targets tools via `actions` (list of tool names and/or group names)
+    or the legacy single `action`. Group names resolve through the manifest's
+    groups mapping; unknown names pass through as literal tool names so a
+    typo is visible in the compiled output rather than silently dropped."""
+    targets: list[str] = []
+    if getattr(rule, "actions", None):
+        targets = list(rule.actions)
+    elif rule.action and rule.action != "*":
+        targets = [rule.action]
+    elif rule.effect == "deny":
+        targets = ["*"]
+
+    resolved: list[str] = []
+    for t in targets:
+        if t in groups:
+            for tool in groups[t]:
+                if tool not in resolved:
+                    resolved.append(tool)
+        elif t not in resolved:
+            resolved.append(t)
+    return resolved or ["*"]
+
+
+def _expand_manifest_rules(manifest: GuardrailManifest) -> list[dict]:
+    """Expand groups/multi-action rules into concrete per-tool rule dicts —
+    the enforcement format stored in policies.visual_rules and compiled to
+    Rego. The authored form (groups intact) is preserved in guardrail_versions."""
+    expanded: list[dict] = []
+    for rule in manifest.rules:
+        for tool in _resolve_rule_tools(rule, manifest.groups):
+            rd = rule.model_dump(exclude_none=True)
+            rd["action"] = tool
+            rd.pop("actions", None)
+            expanded.append(rd)
+    return expanded
 
 
 def generate_guardrail_json_schema(tools: list[dict[str, Any]] | None = None) -> dict[str, Any]:

@@ -23,6 +23,10 @@ class AuditLogResponse(BaseModel):
     action: str
     bank_connection_id: str = ""
     params: dict[str, Any] = Field(default_factory=dict)
+    # Redacted downstream response body. Stored by the gateway (and covered by
+    # the hash chain); exposed here so the audit detail view can show what the
+    # bank actually returned. None for denials and suppressed/redacted bodies.
+    response_data: Any | None = None
     decision: str  # 'allow', 'deny'
     deny_stage: str = ""
     deny_rule: str = ""

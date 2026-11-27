@@ -83,10 +83,18 @@ func SpecToMCPTools(doc *openapi3.T) ([]MCPTool, error) {
 }
 
 // extractSchema converts openapi3.Schema into a JSON Schema map preserving enum, items, default, bounds, format.
+// Bounds recursion depth and breaks $ref cycles via visited set.
 func extractSchema(s *openapi3.Schema) map[string]any {
-	if s == nil {
+	return extractSchemaWithVisited(s, make(map[*openapi3.Schema]bool), 0)
+}
+
+func extractSchemaWithVisited(s *openapi3.Schema, visited map[*openapi3.Schema]bool, depth int) map[string]any {
+	if s == nil || visited[s] || depth > 32 {
 		return map[string]any{"type": "string"}
 	}
+	visited[s] = true
+	defer delete(visited, s)
+
 	m := make(map[string]any)
 	if s.Type != nil {
 		types := s.Type.Slice()
@@ -119,7 +127,7 @@ func extractSchema(s *openapi3.Schema) map[string]any {
 		m["pattern"] = s.Pattern
 	}
 	if m["type"] == "array" && s.Items != nil && s.Items.Value != nil {
-		m["items"] = extractSchema(s.Items.Value)
+		m["items"] = extractSchemaWithVisited(s.Items.Value, visited, depth+1)
 	}
 	return m
 }
@@ -250,6 +258,7 @@ func BuildRESTRequest(baseURL string, doc *openapi3.T, toolName string, args map
 		return nil, "", false
 	}
 
+	var cookieParts []string
 	for _, paramRef := range targetOp.Parameters {
 		if paramRef == nil || paramRef.Value == nil {
 			continue
@@ -261,25 +270,41 @@ func BuildRESTRequest(baseURL string, doc *openapi3.T, toolName string, args map
 			valStr := fmt.Sprintf("%v", val)
 			switch strings.ToLower(p.In) {
 			case "path":
-				// Path-escape so values containing '/', '?' or '%' don't break routing (G21).
+				// Block dot-segments and path separators that survive url.PathEscape.
+				trimmed := strings.TrimSpace(valStr)
+				if trimmed == "." || trimmed == ".." || strings.ContainsAny(trimmed, "/\\") {
+					return nil, fmt.Errorf("invalid path parameter %q", p.Name)
+				}
 				finalPath = strings.ReplaceAll(finalPath, "{"+p.Name+"}", url.PathEscape(valStr))
 			case "query":
 				queryParams[p.Name] = valStr
 			case "header":
+				if strings.ContainsAny(valStr, "\r\n\x00") {
+					return nil, fmt.Errorf("invalid header parameter %q", p.Name)
+				}
 				headerParams[p.Name] = valStr
 			case "cookie":
-				// Cookie parameter
-				headerParams["Cookie"] = fmt.Sprintf("%s=%s", p.Name, valStr)
+				if strings.ContainsAny(valStr, ";\r\n\x00") || strings.ContainsAny(p.Name, "=;\r\n\x00") {
+					return nil, fmt.Errorf("invalid cookie parameter %q", p.Name)
+				}
+				cookieParts = append(cookieParts, fmt.Sprintf("%s=%s", p.Name, valStr))
 			}
 		}
+	}
+	if len(cookieParts) > 0 {
+		headerParams["Cookie"] = strings.Join(cookieParts, "; ")
 	}
 
 	// Also check for common idempotency key argument names if not already captured
 	if _, hasIdem := headerParams["Idempotency-Key"]; !hasIdem {
 		for _, keyName := range []string{"Idempotency-Key", "idempotency_key", "idempotencyKey", "X-Idempotency-Key", "idempotency"} {
 			if val, exists := args[keyName]; exists && val != nil {
+				idStr := fmt.Sprintf("%v", val)
+				if strings.ContainsAny(idStr, "\r\n\x00") {
+					return nil, fmt.Errorf("invalid idempotency header %q", keyName)
+				}
 				usedArgs[keyName] = true
-				headerParams["Idempotency-Key"] = fmt.Sprintf("%v", val)
+				headerParams["Idempotency-Key"] = idStr
 				break
 			}
 		}
@@ -295,12 +320,24 @@ func BuildRESTRequest(baseURL string, doc *openapi3.T, toolName string, args map
 		fullURL += "?" + strings.Join(q, "&")
 	}
 
-	// Construct request body for POST/PUT/PATCH from remaining unused arguments
+	// Construct request body for POST/PUT/PATCH, restricting keys to declared
+	// requestBody schema properties when the spec defines them.
 	var reqBody io.Reader
 	if targetMethod == "POST" || targetMethod == "PUT" || targetMethod == "PATCH" {
+		allowedBodyProps := make(map[string]bool)
+		if targetOp.RequestBody != nil && targetOp.RequestBody.Value != nil {
+			if mt := targetOp.RequestBody.Value.Content.Get("application/json"); mt != nil && mt.Schema != nil && mt.Schema.Value != nil {
+				for propName := range mt.Schema.Value.Properties {
+					allowedBodyProps[propName] = true
+				}
+			}
+		}
 		bodyData := make(map[string]any)
 		for k, v := range args {
 			if !usedArgs[k] {
+				if len(allowedBodyProps) > 0 && !allowedBodyProps[k] {
+					continue
+				}
 				bodyData[k] = v
 			}
 		}

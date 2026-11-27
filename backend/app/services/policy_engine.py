@@ -39,52 +39,46 @@ def visual_rules_to_rego(
                     break
 
     if not visual_rules and not has_param_ceilings:
+        # An empty policy must NOT grant fleet-wide access. The gateway's
+        # aggregator ORs the `allow` of every active policy, so a module that
+        # defaults to allow turns an empty rule set into a universal permit
+        # that bypasses every per-agent tool whitelist.
         return (
             "package agp.authz\n\n"
             "import rego.v1\n\n"
-            "default allow := true\n"
+            "default allow := false\n"
             "default deny := false\n"
         )
 
-    has_allow_effect = any(r.get("effect", "deny").lower() == "allow" for r in visual_rules)
-
-    lines = ["package agp.authz", "", "import rego.v1", ""]
-    if has_allow_effect:
-        lines.extend(["default allow := false", "default deny := false", ""])
-    else:
-        lines.extend(["default allow := true", "default deny := false", ""])
+    lines = ["package agp.authz", "", "import rego.v1", "", "default allow := false", "default deny := false", ""]
 
     helpers: list[str] = []
+    has_deny_reason = False
 
     for idx, rule in enumerate(visual_rules, 1):
         action = rule.get("action", "*")
-        effect = rule.get("effect", "deny").lower()
+        effect = str(rule.get("effect", "deny")).strip().lower()
+        if effect not in ("allow", "deny"):
+            raise ValueError(f"Rule {idx}: invalid effect {effect!r}; expected 'allow' or 'deny'")
         conditions = rule.get("conditions", [])
 
-        lines.append(f"# Rule {idx}: {effect.upper()} action '{action}'")
-        if not conditions:
-            lines.append(f"{effect} if {{")
-            if action and action != "*":
-                lines.append(f'\tinput.action == {_rego_str(action)}')
-            if target_id and scope == "instance":
-                lines.append(f'\tinput.agent_id == {_rego_str(target_id)}')
-            elif target_id and scope == "class":
-                lines.append(f'\tinput.agent_kind == {_rego_str(target_id)}')
-            lines.append("}")
-            lines.append("")
-        else:
-            # All conditions of a rule are AND'd together inside a SINGLE rule
-            # block (one `effect if { ... }`). Emitting a block per condition
-            # would OR them — the bug that made the tester disagree with OPA.
-            lines.append(f"{effect} if {{")
-            if action and action != "*":
-                lines.append(f'\tinput.action == {_rego_str(action)}')
-            if target_id and scope == "instance":
-                lines.append(f'\tinput.agent_id == {_rego_str(target_id)}')
-            elif target_id and scope == "class":
-                lines.append(f'\tinput.agent_kind == {_rego_str(target_id)}')
+        # `action` is operator-supplied: a newline here would terminate the
+        # comment and let the remainder of the string execute as Rego code.
+        action_label = str(action).replace("\n", " ").replace("\r", " ")
+        lines.append(f"# Rule {idx}: {effect.upper()} action '{action_label}'")
 
-            for c_idx, cond in enumerate(conditions, 1):
+        # The body is built once and reused for the decision rule and (for deny
+        # rules) the reason rule, so a reported reason can never disagree with
+        # the decision it explains.
+        body: list[str] = []
+        if action and action != "*":
+            body.append(f'\tinput.action == {_rego_str(action)}')
+        if target_id and scope == "instance":
+            body.append(f'\tinput.agent_id == {_rego_str(target_id)}')
+        elif target_id and scope == "class":
+            body.append(f'\tinput.agent_kind == {_rego_str(target_id)}')
+
+        for c_idx, cond in enumerate(conditions, 1):
                 field = cond.get("field", "")
                 op = cond.get("operator", "eq")
                 val = cond.get("value", "")
@@ -93,54 +87,93 @@ def visual_rules_to_rego(
                 # inside the shared block. Check both params (Gateway format)
                 # and arguments (Testcase format).
                 pv = f"param_val_{c_idx}"
-                field_lit = _rego_str(field)
-                lines.append(f'\t{pv} := object.get(object.get(input, "params", {{}}), {field_lit}, object.get(object.get(input, "arguments", {{}}), {field_lit}, null))')
-                lines.append(f'\t{pv} != null')
+                if op not in ("outside_hours", "outside_business_hours"):
+                    field_lit = _rego_str(field)
+                    body.append(f'\t{pv} := object.get(object.get(input, "params", {{}}), {field_lit}, object.get(object.get(input, "arguments", {{}}), {field_lit}, null))')
+                    body.append(f'\t{pv} != null')
 
                 if op in ("eq", "=="):
                     if isinstance(val, bool):
-                        lines.append(f"\t{pv} == {str(val).lower()}")
+                        body.append(f"\t{pv} == {str(val).lower()}")
                     elif isinstance(val, (int, float)) or (isinstance(val, str) and val.replace('.', '', 1).isdigit()):
-                        lines.append(f"\t{pv} == {val}")
+                        body.append(f"\t{pv} == {val}")
                     else:
-                        lines.append(f"\t{pv} == {_rego_str(val)}")
+                        body.append(f"\t{pv} == {_rego_str(val)}")
                 elif op in ("ne", "!="):
                     if isinstance(val, bool):
-                        lines.append(f"\t{pv} != {str(val).lower()}")
+                        body.append(f"\t{pv} != {str(val).lower()}")
                     elif isinstance(val, (int, float)) or (isinstance(val, str) and val.replace('.', '', 1).isdigit()):
-                        lines.append(f"\t{pv} != {val}")
+                        body.append(f"\t{pv} != {val}")
                     else:
-                        lines.append(f"\t{pv} != {_rego_str(val)}")
-                elif op == "gt":
-                    lines.append(f"\tto_number({pv}) > {val}")
-                elif op == "gte":
-                    lines.append(f"\tto_number({pv}) >= {val}")
-                elif op == "lt":
-                    lines.append(f"\tto_number({pv}) < {val}")
-                elif op == "lte":
-                    lines.append(f"\tto_number({pv}) <= {val}")
+                        body.append(f"\t{pv} != {_rego_str(val)}")
+                elif op in ("gt", "gte", "lt", "lte"):
+                    # Numeric comparison: the value MUST be a real number.
+                    # Interpolating it raw let a crafted string close the
+                    # expression and inject arbitrary Rego (e.g.
+                    # value: "0\n}\nallow if { true }").
+                    try:
+                        num_lit = repr(float(val))
+                    except (TypeError, ValueError):
+                        raise ValueError(
+                            f"Rule {idx}: operator '{op}' requires a numeric value, got {val!r}"
+                        )
+                    cmp = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[op]
+                    body.append(f"\tto_number({pv}) {cmp} {num_lit}")
                 elif op == "contains":
-                    lines.append(f'\tcontains(sprintf("%v", [{pv}]), {_rego_str(val)})')
+                    body.append(f'\tcontains(sprintf("%v", [{pv}]), {_rego_str(val)})')
                 elif op == "regex_deny":
-                    lines.append(f'\tregex.match({_rego_str(val)}, sprintf("%v", [{pv}]))')
+                    body.append(f'\tregex.match({_rego_str(val)}, sprintf("%v", [{pv}]))')
                 elif op == "regex_allow":
-                    lines.append(f'\tnot regex.match({_rego_str(val)}, sprintf("%v", [{pv}]))')
-                elif op == "in_list":
-                    list_str = json.dumps(val if isinstance(val, list) else [str(val)])
-                    lines.append(f"\t{pv} in {list_str}")
+                    if effect == "allow":
+                        body.append(f'\tregex.match({_rego_str(val)}, sprintf("%v", [{pv}]))')
+                    else:
+                        body.append(f'\tnot regex.match({_rego_str(val)}, sprintf("%v", [{pv}]))')
+                elif op in ("in", "in_list"):
+                    if isinstance(val, list):
+                        items = val
+                    elif isinstance(val, str):
+                        items = [x.strip() for x in val.split(",") if x.strip()] or [val]
+                    else:
+                        items = [str(val)]
+                    list_str = json.dumps(items)
+                    body.append(f"\t{pv} in {list_str}")
                 elif op in ("outside_hours", "outside_business_hours"):
                     parts = str(val).split("-") if "-" in str(val) else ["09:00", "17:00"]
-                    s_h, s_m = map(int, parts[0].strip().split(":")) if ":" in parts[0] else (9, 0)
-                    e_h, e_m = map(int, parts[1].strip().split(":")) if ":" in parts[1] else (17, 0)
+                    if len(parts) != 2 or ":" not in parts[0] or ":" not in parts[1]:
+                        raise ValueError(f"Rule {idx}: invalid time window {val!r}; expected 'HH:MM-HH:MM'")
+                    s_h, s_m = map(int, parts[0].strip().split(":"))
+                    e_h, e_m = map(int, parts[1].strip().split(":"))
+                    if not (0 <= s_h <= 23 and 0 <= s_m <= 59 and 0 <= e_h <= 23 and 0 <= e_m <= 59):
+                        raise ValueError(f"Rule {idx}: out-of-range time window {val!r}")
                     s_total = s_h * 60 + s_m
                     e_total = e_h * 60 + e_m
-                    lines.append(f'\tns_{c_idx} := time.now_ns()')
-                    lines.append(f'\tclock_{c_idx} := time.clock(ns_{c_idx})')
-                    lines.append(f'\tmin_{c_idx} := (clock_{c_idx}[0] * 60) + clock_{c_idx}[1]')
-                    lines.append(f'\t_outside_window_{idx}_{c_idx}(min_{c_idx})')
-                    helpers.append(f'_outside_window_{idx}_{c_idx}(m) if m < {s_total}')
-                    helpers.append(f'_outside_window_{idx}_{c_idx}(m) if m > {e_total}')
+                    body.append(f'\tns_{c_idx} := time.now_ns()')
+                    body.append(f'\tclock_{c_idx} := time.clock(ns_{c_idx})')
+                    body.append(f'\tmin_{c_idx} := (clock_{c_idx}[0] * 60) + clock_{c_idx}[1]')
+                    body.append(f'\t_outside_window_{idx}_{c_idx}(min_{c_idx})')
+                    if s_total <= e_total:
+                        helpers.append(f'_outside_window_{idx}_{c_idx}(m) if m < {s_total}')
+                        helpers.append(f'_outside_window_{idx}_{c_idx}(m) if m > {e_total}')
+                    else:
+                        # Overnight window wrapping midnight (e.g. 22:00-06:00):
+                        # outside is the daytime interval (m > 06:00 AND m < 22:00).
+                        helpers.append(f'_outside_window_{idx}_{c_idx}(m) if {{ m > {e_total}; m < {s_total} }}')
+                else:
+                    raise ValueError(f"Rule {idx}: unsupported operator {op!r}")
 
+        lines.append(f"{effect} if {{")
+        lines.extend(body)
+        lines.append("}")
+        lines.append("")
+
+        if effect == "deny":
+            # Deny rules carry a reason so the gateway aggregator can report
+            # WHICH rule denied instead of a generic "denied by policy".
+            label = str(rule.get("name") or f"rule {idx}").replace("\n", " ").replace("\r", " ")
+            msg = f"{label}: denied action '{action_label}'"
+            has_deny_reason = True
+            lines.append(f"deny_reason contains {_rego_str(msg)} if {{")
+            lines.extend(body)
             lines.append("}")
             lines.append("")
 
@@ -153,18 +186,38 @@ def visual_rules_to_rego(
                 p_dict = p_cfg if isinstance(p_cfg, dict) else (p_cfg.model_dump() if hasattr(p_cfg, "model_dump") else {})
                 p_max = p_dict.get("max")
                 if p_max is not None and float(p_max) > 0:
-                    lines.append(f"# Ceiling: DENY {tool_name}.{p_name} > {p_max}")
-                    lines.append("deny if {")
-                    lines.append(f'\tinput.action == {_rego_str(tool_name)}')
+                    # tool_name/p_name come from operator-supplied JSON keys and
+                    # a newline would break out of the comment into code.
+                    safe_tool = str(tool_name).replace("\n", " ").replace("\r", " ")
+                    safe_param = str(p_name).replace("\n", " ").replace("\r", " ")
+                    lines.append(f"# Ceiling: DENY {safe_tool}.{safe_param} > {p_max}")
+                    cbody = [f'\tinput.action == {_rego_str(tool_name)}']
                     if target_id and scope == "instance":
-                        lines.append(f'\tinput.agent_id == {_rego_str(target_id)}')
+                        cbody.append(f'\tinput.agent_id == {_rego_str(target_id)}')
                     elif target_id and scope == "class":
-                        lines.append(f'\tinput.agent_kind == {_rego_str(target_id)}')
-                    lines.append(f'\tpv := object.get(object.get(input, "params", {{}}), {_rego_str(p_name)}, object.get(object.get(input, "arguments", {{}}), {_rego_str(p_name)}, null))')
-                    lines.append('\tpv != null')
-                    lines.append(f'\tto_number(pv) > {p_max}')
+                        cbody.append(f'\tinput.agent_kind == {_rego_str(target_id)}')
+                    cbody.append(f'\tpv := object.get(object.get(input, "params", {{}}), {_rego_str(p_name)}, object.get(object.get(input, "arguments", {{}}), {_rego_str(p_name)}, null))')
+                    cbody.append('\tpv != null')
+                    cbody.append(f'\tabs(to_number(pv)) > {p_max}')
+                    lines.append("deny if {")
+                    lines.extend(cbody)
                     lines.append("}")
                     lines.append("")
+                    ceiling_msg = f"parameter '{safe_param}' on {safe_tool} exceeds the per-call ceiling of {p_max}"
+                    has_deny_reason = True
+                    lines.append(f"deny_reason contains {_rego_str(ceiling_msg)} if {{")
+                    lines.extend(cbody)
+                    lines.append("}")
+                    lines.append("")
+
+    # Merge every matched deny reason into the policy's `reason`, so the
+    # gateway aggregator can report which rule fired instead of a generic
+    # "denied by policy". Only emitted when a deny_reason rule exists — an
+    # allow-only policy would otherwise reference an undefined set, which OPA
+    # rejects with rego_unsafe_var_error.
+    if has_deny_reason:
+        lines.append('reason := concat("; ", sort(deny_reason)) if { count(deny_reason) > 0 }')
+        lines.append("")
 
     if helpers:
         lines.append("# Helpers for time-window evaluation")
@@ -274,7 +327,7 @@ async def evaluate_rego_testcase(
     if not rego_source and visual_rules:
         rego_source = visual_rules_to_rego(visual_rules)
 
-    rego_source = rego_source or "package agp.authz\n\ndefault allow := true\ndefault deny := false"
+    rego_source = rego_source or "package agp.authz\n\ndefault allow := false\ndefault deny := false"
 
     # Validate syntax first so we can surface clean parse errors to the UI.
     valid, syntax_errors = await validate_rego(rego_source)
@@ -305,12 +358,16 @@ async def evaluate_rego_testcase(
     if gw_result is not None:
         return gw_result
 
-    # Fallback when gateway is offline (e.g. isolated test environments):
-    # If syntax is valid and no deny keywords triggered, default allow
+    # Gateway unreachable: the decision is UNKNOWN. Never report ALLOW here —
+    # a policy-preview surface that approves when it cannot evaluate is a
+    # fail-open gate in a product whose whole purpose is deciding permit/deny.
     return {
-        "allowed": True,
-        "decision": "ALLOW",
-        "reasons": ["allowed by policy (gateway offline preview)"],
+        "allowed": False,
+        "decision": "UNKNOWN",
+        "reasons": [
+            "gateway unreachable — policy could not be evaluated; "
+            "this is not an approval, retry when the gateway is available"
+        ],
         "rego_source": rego_source,
     }
 
@@ -334,6 +391,7 @@ async def _eval_via_gateway(
                 resp = await client.post(
                     url,
                     json={"rego_source": rego_source, "input_payload": input_payload},
+                    headers={"X-Internal-Token": settings.internal_api_token or ""},
                 )
                 if resp.status_code == 200:
                     data = resp.json()

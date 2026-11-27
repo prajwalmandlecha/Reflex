@@ -3,7 +3,7 @@
 import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status
-from app.auth import get_current_user, log_system_action, require_permission
+from app.auth import ROLE_PERMISSIONS, log_system_action, require_permission, ensure_global_scope_allowed
 from app.database import get_pool
 from typing import Any
 from app.models.policy import (
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/v1/policies", tags=["Policies"])
 
 
 @router.get("", response_model=list[PolicyResponse])
-async def list_policies(current_user: dict = Depends(get_current_user)):
+async def list_policies(current_user: dict = Depends(require_permission("policies:read"))):
     pool = get_pool()
     async with pool.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM policies ORDER BY id ASC")
@@ -49,7 +49,7 @@ async def list_policies(current_user: dict = Depends(get_current_user)):
 # NOTE: registered BEFORE /{policy_id} so FastAPI doesn't capture "changelog"
 # as an integer policy_id (routes match in registration order).
 @router.get("/changelog")
-async def get_policy_changelog(policy_id: int | None = None, limit: int = 100, current_user: dict = Depends(get_current_user)):
+async def get_policy_changelog(policy_id: int | None = None, limit: int = 100, current_user: dict = Depends(require_permission("policies:read"))):
     """Expose the policy_changelog audit trail (written on every mutation but
     previously never readable)."""
     pool = get_pool()
@@ -85,6 +85,9 @@ async def create_policy(p: PolicyCreate, current_user: dict = Depends(require_pe
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Global platform policies can only be created or modified by Platform Administrators."
         )
+    valid, errs = await validate_rego(p.rego_source)
+    if not valid:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail={"message": "Invalid Rego policy", "errors": errs})
 
     pool = get_pool()
     async with pool.acquire() as conn:
@@ -133,15 +136,6 @@ async def create_policy(p: PolicyCreate, current_user: dict = Depends(require_pe
         logger.warning("Failed to snapshot guardrail state after policy create: %s", e)
         await publish_config_update("policy", str(row["id"]))
 
-    try:
-        await create_snapshot(
-            p.scope,
-            p.target_id,
-            changed_by=current_user.get("email", "operator"),
-            change_summary=f"Created policy '{p.name}' ({p.scope})",
-        )
-    except Exception as e:
-        logger.warning("Failed to create guardrail snapshot for policy %s: %s", row["id"], e)
 
     rules = json.loads(row["visual_rules"]) if isinstance(row["visual_rules"], str) else (row["visual_rules"] or [])
     return PolicyResponse(
@@ -152,7 +146,7 @@ async def create_policy(p: PolicyCreate, current_user: dict = Depends(require_pe
 
 
 @router.get("/{policy_id}", response_model=PolicyResponse)
-async def get_policy(policy_id: int, current_user: dict = Depends(get_current_user)):
+async def get_policy(policy_id: int, current_user: dict = Depends(require_permission("policies:read"))):
     pool = get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM policies WHERE id = $1", policy_id)
@@ -175,21 +169,23 @@ async def update_policy(policy_id: int, p: PolicyUpdate, current_user: dict = De
         if not row:
             raise HTTPException(status_code=404, detail=f"Policy ID {policy_id} not found")
 
+        # Enforce global admin gate against BOTH the existing row's scope and the requested target scope.
+        ensure_global_scope_allowed(current_user, row["scope"])
         scope = p.scope if p.scope is not None else row["scope"]
-        if scope == "global" and current_user.get("role") != "admin":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Global platform policies can only be created or modified by Platform Administrators."
-            )
+        ensure_global_scope_allowed(current_user, scope)
 
         name = p.name if p.name is not None else row["name"]
-        scope = p.scope if p.scope is not None else row["scope"]
         target_id = p.target_id if p.target_id is not None else row["target_id"]
         policy_type = p.type if p.type is not None else row["type"]
         rego_source = p.rego_source if p.rego_source is not None else row["rego_source"]
         visual_rules = json.dumps(p.visual_rules) if p.visual_rules is not None else row["visual_rules"]
         status_val = p.status if p.status is not None else row["status"]
         new_version = row["version"] + 1
+
+        if p.rego_source is not None or status_val == "active":
+            valid, errs = await validate_rego(rego_source or "")
+            if not valid:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail={"message": "Invalid Rego policy", "errors": errs})
 
         updated = await conn.fetchrow(
             """
@@ -218,25 +214,16 @@ async def update_policy(policy_id: int, p: PolicyUpdate, current_user: dict = De
     await cache_active_policies()
     try:
         await create_snapshot(
-            p.scope,
-            p.target_id,
+            scope,
+            target_id,
             changed_by=current_user.get("email", "operator"),
-            change_summary=f"Policy '{p.name}' updated",
+            change_summary=f"Policy '{name}' updated",
         )
     except Exception as e:
         logger.warning("Failed to snapshot guardrail state after policy update: %s", e)
 
     await publish_config_update("policy", str(policy_id))
 
-    try:
-        await create_snapshot(
-            scope,
-            target_id,
-            changed_by=current_user.get("email", "operator"),
-            change_summary=f"Updated policy '{name}' ({scope})",
-        )
-    except Exception as e:
-        logger.warning("Failed to create guardrail snapshot for updated policy %s: %s", policy_id, e)
 
     rules = json.loads(updated["visual_rules"]) if isinstance(updated["visual_rules"], str) else (updated["visual_rules"] or [])
     return PolicyResponse(
@@ -248,7 +235,10 @@ async def update_policy(policy_id: int, p: PolicyUpdate, current_user: dict = De
 
 @router.post("/{policy_id}/activate", response_model=PolicyResponse)
 async def activate_policy(policy_id: int, current_user: dict = Depends(require_permission("policies:update"))):
-    return await update_policy(policy_id, PolicyUpdate(status="active"))
+    # Pass the authenticated user through: update_policy reads current_user.get()
+    # for the global-scope admin gate. Omitting it handed the Depends marker
+    # object to that check and raised AttributeError (500) on every global policy.
+    return await update_policy(policy_id, PolicyUpdate(status="active"), current_user)
 
 
 @router.delete("/{policy_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -258,15 +248,9 @@ async def delete_policy(policy_id: int, current_user: dict = Depends(require_per
         row = await conn.fetchrow("SELECT * FROM policies WHERE id = $1", policy_id)
         if not row:
             raise HTTPException(status_code=404, detail=f"Policy ID {policy_id} not found")
+        # The fleet baseline is admin territory, matching create/update.
+        ensure_global_scope_allowed(current_user, row["scope"])
 
-        try:
-            await create_snapshot(
-                row["scope"], row["target_id"],
-                changed_by=current_user.get("email", "operator"),
-                change_summary=f"Policy '{row['name']}' deleted",
-            )
-        except Exception as e:
-            logger.warning("Failed to snapshot guardrail state before policy delete: %s", e)
         await conn.execute("DELETE FROM policies WHERE id = $1", policy_id)
 
         await conn.execute(
@@ -294,13 +278,13 @@ async def delete_policy(policy_id: int, current_user: dict = Depends(require_per
 
 
 @router.post("/validate", response_model=PolicyValidateResponse)
-async def validate_policy(req: PolicyValidateRequest, current_user: dict = Depends(get_current_user)):
+async def validate_policy(req: PolicyValidateRequest, current_user: dict = Depends(require_permission("policies:update"))):
     valid, errors = await validate_rego(req.rego_source)
     return PolicyValidateResponse(valid=valid, errors=errors)
 
 
 @router.post("/compile-visual")
-async def compile_visual_rules(payload: dict[str, Any], current_user: dict = Depends(get_current_user)):
+async def compile_visual_rules(payload: dict[str, Any], current_user: dict = Depends(require_permission("policies:update"))):
     rules = payload.get("rules", []) if isinstance(payload, dict) and "rules" in payload else (payload if isinstance(payload, list) else [])
     target_id = payload.get("target_id") if isinstance(payload, dict) else None
     scope = payload.get("scope", "global") if isinstance(payload, dict) else "global"
@@ -310,13 +294,13 @@ async def compile_visual_rules(payload: dict[str, Any], current_user: dict = Dep
 
 
 @router.post("/test-input", response_model=PolicyTestInputResponse)
-async def test_policy_input(req: PolicyTestInputRequest, current_user: dict = Depends(get_current_user)):
+async def test_policy_input(req: PolicyTestInputRequest, current_user: dict = Depends(require_permission("policies:update"))):
     res = await evaluate_rego_testcase(req.rego_source, req.visual_rules, req.input_payload)
     return PolicyTestInputResponse(**res)
 
 
 @router.post("/dry-run", response_model=PolicyDryRunResult)
-async def dry_run_policy(req: PolicyDryRunRequest, current_user: dict = Depends(get_current_user)):
+async def dry_run_policy(req: PolicyDryRunRequest, current_user: dict = Depends(require_permission("policies:update"))):
     """Evaluate a candidate policy against recent audit-log decisions to show what
     WOULD change if it were activated — without touching the live policy set.
 
@@ -334,17 +318,32 @@ async def dry_run_policy(req: PolicyDryRunRequest, current_user: dict = Depends(
     if not rego_source:
         raise HTTPException(status_code=400, detail="Provide rego_source or policy_id")
 
-    # Sample recent audit rows that carry enough context to re-evaluate.
+    # Sample recent audit rows scoped to caller's instances unless caller holds audit:read.
+    perms = ROLE_PERMISSIONS.get(current_user.get("role", ""), set())
     async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            """
-            SELECT agent_id, agent_class_id, action, params, decision
-            FROM audit_log
-            ORDER BY id DESC
-            LIMIT $1
-            """,
-            req.sample_size,
-        )
+        if "audit:read" in perms:
+            rows = await conn.fetch(
+                """
+                SELECT agent_id, agent_class_id, action, params, decision
+                FROM audit_log
+                ORDER BY id DESC
+                LIMIT $1
+                """,
+                req.sample_size,
+            )
+        else:
+            rows = await conn.fetch(
+                """
+                SELECT a.agent_id, a.agent_class_id, a.action, a.params, a.decision
+                FROM audit_log a
+                JOIN agent_instances i ON i.id = a.agent_id
+                WHERE i.created_by = $2
+                ORDER BY a.id DESC
+                LIMIT $1
+                """,
+                req.sample_size,
+                current_user.get("id"),
+            )
 
     total = 0
     allow_to_deny = 0
@@ -365,7 +364,7 @@ async def dry_run_policy(req: PolicyDryRunRequest, current_user: dict = Depends(
         except Exception:
             continue  # skip rows the candidate can't evaluate
 
-        candidate_allow = bool(res.get("allow", False))
+        candidate_allow = bool(res.get("allowed", False))
         actual_allow = r["decision"] == "allow"
         total += 1
 

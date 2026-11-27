@@ -37,7 +37,9 @@ ROLE_PERMISSIONS = {
         "estop:read", "estop:trigger",
         "policies:read", "policies:create", "policies:update", "policies:archive",
         "bank:read", "bank:create", "bank:update", "bank:delete", "bank:probe",
-        "audit:read", "audit:export", "settings:read"
+        # No audit permissions: the immutable ledger is admin/auditor territory.
+        # Operators debug their own agents in Activity (instance-ownership scoped).
+        "settings:read"
     },
     "auditor": {
         "classes:read", "instances:read", "policies:read", "bank:read", "estop:read",
@@ -127,8 +129,6 @@ async def get_current_user(
                 detail="Invalid token type for operator actions"
             )
         user_id = payload.get("sub")
-        role = payload.get("role")
-        email = payload.get("email")
 
         # Validate against database user status
         pool = get_pool()
@@ -222,37 +222,48 @@ def require_internal_token(request: "Request") -> None:
     )
 
 
-async def validate_ws_token(token: str) -> bool:
-    """Validate a user-session JWT for WebSocket connections (no HTTP layer).
+async def validate_ws_token_session(token: str) -> Optional[dict]:
+    """Validate a user-session JWT for WebSocket connections and return {id, role}.
 
     Same checks as get_current_user: signature, token type, user existence,
-    active status, and JTI revocation. Returns False instead of raising so
-    the WS endpoint can simply close the socket.
+    active status, and JTI revocation. Returns None instead of raising so
+    the WS endpoint can close the socket cleanly.
     """
     if not token:
-        return False
+        return None
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
         if payload.get("type") != "user_session":
-            return False
+            return None
         user_id = payload.get("sub")
         jti = payload.get("jti")
         pool = get_pool()
         async with pool.acquire() as conn:
             user = await conn.fetchrow(
-                "SELECT status FROM users WHERE id = $1", user_id
+                "SELECT status, role FROM users WHERE id = $1", user_id
             )
             if not user or user["status"] != "active":
-                return False
+                return None
             if jti:
                 revoked = await conn.fetchval(
                     "SELECT revoked FROM user_sessions WHERE token_jti = $1", jti
                 )
                 if revoked:
-                    return False
-        return True
+                    return None
+        return {"id": user_id, "role": user["role"]}
     except Exception:
-        return False
+        return None
+
+
+async def validate_ws_token_user(token: str) -> Optional[str]:
+    """Validate a user-session JWT for WebSocket connections and return the user id."""
+    session = await validate_ws_token_session(token)
+    return session["id"] if session else None
+
+
+async def validate_ws_token(token: str) -> bool:
+    """Boolean wrapper around validate_ws_token_user."""
+    return await validate_ws_token_user(token) is not None
 
 
 async def log_system_action(
@@ -318,4 +329,18 @@ async def log_system_action(
         # than a failed request in a governance product.
         logger.exception(
             "Failed to write ops trail entry (action=%s target=%s)", action, target_id or ""
+        )
+
+
+def ensure_global_scope_allowed(current_user: dict, scope: str) -> None:
+    """Global-scope guardrail changes are admin-only.
+
+    create/update already enforce this; the import, restore and delete paths did
+    not, so an operator could replace or remove the fleet-wide baseline (the
+    catch-all deny included) with a single request.
+    """
+    if scope == "global" and current_user.get("role") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only an admin can change the global guardrail baseline",
         )

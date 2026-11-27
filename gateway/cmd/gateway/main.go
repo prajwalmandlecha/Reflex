@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -31,6 +32,17 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 )
+
+// internalTokenOK gates service-to-service endpoints that live on the agent
+// facing listener. When no token is configured the endpoint is only reachable
+// in explicit dev mode, mirroring the backend's require_internal_token.
+func internalTokenOK(r *http.Request, expected string) bool {
+	provided := r.Header.Get("X-Internal-Token")
+	if expected == "" {
+		return os.Getenv("AGP_ENV") == "dev"
+	}
+	return provided != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
+}
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -169,6 +181,12 @@ func main() {
 	// Audit chain integrity verification — recomputes every entry_hash and
 	// checks linkage. Operator-facing; the backend exposes its own /api/v1/audit/verify.
 	r.Get("/v1/audit/verify", func(w http.ResponseWriter, r *http.Request) {
+		// This walks the whole ledger into memory, so it must never be
+		// reachable anonymously from the agent-facing port.
+		if !internalTokenOK(r, cfg.InternalToken) {
+			http.Error(w, `{"valid":false,"error":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
 		res, err := audit.Verify(r.Context(), pool)
 		w.Header().Set("Content-Type", "application/json")
 		if err != nil {
@@ -182,6 +200,14 @@ func main() {
 
 	// Internal policy testing endpoint for backend testcase runner (Phase 5)
 	r.Post("/internal/policy/test", func(w http.ResponseWriter, r *http.Request) {
+		// Compiles and evaluates caller-supplied Rego inside the gateway
+		// process. Anonymous access to this on the public MCP port is a DoS /
+		// policy-oracle surface, so require the internal service token.
+		if !internalTokenOK(r, cfg.InternalToken) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		var req struct {
 			RegoSource   string         `json:"rego_source"`
 			InputPayload map[string]any `json:"input_payload"`
@@ -266,14 +292,13 @@ func main() {
 		logger.Error("server error", "error", err)
 	}
 
-	cancel()
-
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 
 	mcpHTTP.Shutdown(shutdownCtx)
 	metricsHTTP.Shutdown(shutdownCtx)
 	auditor.Close(shutdownCtx)
+	cancel()
 	rdb.Close()
 
 	logger.Info("gateway shut down cleanly")

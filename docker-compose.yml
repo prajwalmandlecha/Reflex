@@ -6,7 +6,8 @@ services:
       POSTGRES_PASSWORD: agp
       POSTGRES_DB: agp
     ports:
-      - "5433:5432"
+      # Host-side tooling only — never expose the database on all interfaces.
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks:
@@ -19,15 +20,26 @@ services:
 
   redis:
     image: redis:7.2-alpine
+    # Redis holds agent config, kill-switch keys, spend counters AND the
+    # decrypted downstream bank credentials handed to the gateway. It must not
+    # be reachable without a password.
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-reflex-redis-dev}", "--appendonly", "yes", "--appendfsync", "everysec", "--save", "60", "1"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
     networks:
       - backend
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # Liveness only — no shell interpolation, so podman-compose (which handles
+      # $$ differently from docker compose) cannot break the gate that backend
+      # and gateway wait on. NOAUTH still proves the server is up.
+      test: ["CMD-SHELL", "redis-cli ping 2>&1 | grep -qE 'PONG|NOAUTH'"]
       interval: 2s
       timeout: 5s
       retries: 10
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-reflex-redis-dev}"
 
   backend:
     build:
@@ -37,14 +49,20 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: "postgresql+asyncpg://agp:agp@postgres:5432/agp"
-      REDIS_URL: "redis://redis:6379/0"
+      REDIS_URL: "redis://:${REDIS_PASSWORD:-reflex-redis-dev}@redis:6379/0"
       JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
       JWT_ISSUER: "${JWT_ISSUER:-agp-gateway}"
       FERNET_KEY: "${FERNET_KEY:?Set FERNET_KEY in .env}"
       GATEWAY_URL: "http://gateway:8080"
       AGP_ENV: "${AGP_ENV:-dev}"
       INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in .env}"
-      CORS_ORIGINS: "*"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     networks:
       - frontend
       - backend
@@ -66,12 +84,19 @@ services:
       GATEWAY_MCP_PORT: "8080"
       GATEWAY_METRICS_PORT: "9090"
       REDIS_ADDR: "redis:6379"
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-reflex-redis-dev}"
       POSTGRES_DSN: "postgres://agp:agp@postgres:5432/agp?sslmode=disable"
       BACKEND_URL: "http://backend:8000"
       AGP_ENV: "${AGP_ENV:-dev}"
       INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in .env}"
       GATEWAY_JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
       GATEWAY_JWT_ISSUER: "${JWT_ISSUER:-agp-gateway}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       - frontend
       - backend
@@ -81,7 +106,7 @@ services:
       redis:
         condition: service_healthy
       backend:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -92,6 +117,13 @@ services:
       - "3000:3000"
     environment:
       NODE_ENV: "production"
+      BACKEND_URL: "http://backend:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       - frontend
     depends_on:
@@ -105,3 +137,4 @@ networks:
 
 volumes:
   pgdata:
+  redis-data:

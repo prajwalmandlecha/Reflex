@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine AS builder
+FROM golang:1.26.5-alpine AS builder
 
 WORKDIR /app
 
@@ -13,9 +13,12 @@ RUN CGO_ENABLED=0 go build -o /gateway ./cmd/gateway
 # Runtime
 FROM alpine:3.21
 
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates \
+    && adduser -D -u 10001 app
 
 COPY --from=builder /gateway /gateway
+
+USER app
 
 EXPOSE 8080 9090
 

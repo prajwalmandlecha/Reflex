@@ -23,6 +23,18 @@ MAGENTA = "\033[35m"
 RESET = "\033[0m"
 
 
+def save_cached_token(token: str) -> None:
+    token_path = os.path.expanduser("~/.reflex_token")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    mode = 0o600
+    try:
+        fd = os.open(token_path, flags, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(token.strip())
+    except Exception:
+        pass
+
+
 def ensure_token() -> str:
     global TOKEN
     if TOKEN:
@@ -31,22 +43,29 @@ def ensure_token() -> str:
     # Check for cached token in home or local config
     token_path = os.path.expanduser("~/.reflex_token")
     if os.path.exists(token_path):
-        with open(token_path, "r", encoding="utf-8") as f:
-            TOKEN = f.read().strip()
-            if TOKEN:
-                return TOKEN
+        try:
+            with open(token_path, "r", encoding="utf-8") as f:
+                TOKEN = f.read().strip()
+                if TOKEN:
+                    return TOKEN
+        except Exception:
+            pass
 
-    # Attempt auto-login with default local admin credentials if dev
+    # Attempt auto-login if dev environment credentials are configured
+    admin_email = os.environ.get("REFLEX_ADMIN_EMAIL", "admin@reflex.local")
+    admin_password = os.environ.get("REFLEX_ADMIN_PASSWORD", "AdminPass123!")
     try:
         req = urllib.request.Request(
             f"{API_BASE}/api/v1/auth/login",
-            data=json.dumps({"email": "admin@reflex.local", "password": "AdminPass123!"}).encode("utf-8"),
+            data=json.dumps({"email": admin_email, "password": admin_password}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=5) as res:
             data = json.loads(res.read().decode("utf-8"))
             TOKEN = data.get("token", "")
+            if TOKEN:
+                save_cached_token(TOKEN)
             return TOKEN
     except Exception:
         pass
@@ -91,18 +110,76 @@ def api_request(path: str, method: str = "GET", data: dict[str, Any] | None = No
         sys.exit(1)
 
 
-def read_manifest_file(file_path: str) -> str:
+def load_manifest(file_path: str) -> dict[str, Any]:
+    """Load and parse manifest from JSON (or YAML fallback)."""
     if not os.path.exists(file_path):
-        print(f"{RED}Error: Manifest file not found: {file_path}{RESET}", file=sys.stderr)
+        print(f"{RED}Error: File not found: {file_path}{RESET}", file=sys.stderr)
         sys.exit(1)
     with open(file_path, "r", encoding="utf-8") as f:
-        return f.read()
+        content = f.read()
+    try:
+        parsed = json.loads(content)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+
+    # Optional YAML fallback for compatibility
+    try:
+        import yaml
+        parsed = yaml.safe_load(content)
+        if isinstance(parsed, dict):
+            return parsed
+    except Exception:
+        pass
+
+    print(f"{RED}Error: Failed to parse {file_path} as JSON (or YAML). Expected a JSON manifest object.{RESET}", file=sys.stderr)
+    sys.exit(1)
+
+
+def compute_manifest_diff(live: dict[str, Any], local: dict[str, Any]) -> list[str]:
+    """Compute structured semantic differences between live and local manifest documents."""
+    changes: list[str] = []
+
+    # Allowed tools
+    live_tools = set(live.get("permissions", {}).get("allowed_tools", []))
+    local_tools = set(local.get("permissions", {}).get("allowed_tools", []))
+    added_tools = local_tools - live_tools
+    removed_tools = live_tools - local_tools
+    if added_tools:
+        changes.append(f"{GREEN}+ Added allowed tools: {', '.join(sorted(added_tools))}{RESET}")
+    if removed_tools:
+        changes.append(f"{RED}- Removed allowed tools: {', '.join(sorted(removed_tools))}{RESET}")
+
+    # Rules
+    live_rules = {r.get("name"): r for r in live.get("rules", []) if isinstance(r, dict) and r.get("name")}
+    local_rules = {r.get("name"): r for r in local.get("rules", []) if isinstance(r, dict) and r.get("name")}
+    for name in sorted(set(live_rules) | set(local_rules)):
+        if name not in live_rules:
+            changes.append(f"{GREEN}+ Added rule '{name}'{RESET}")
+        elif name not in local_rules:
+            changes.append(f"{RED}- Removed rule '{name}'{RESET}")
+        elif live_rules[name] != local_rules[name]:
+            changes.append(f"{YELLOW}~ Modified rule '{name}'{RESET}")
+
+    # Limits
+    live_limits = live.get("limits", {})
+    local_limits = local.get("limits", {})
+    for tool in sorted(set(live_limits) | set(local_limits)):
+        if tool not in live_limits:
+            changes.append(f"{GREEN}+ Added limits for tool '{tool}'{RESET}")
+        elif tool not in local_limits:
+            changes.append(f"{RED}- Removed limits for tool '{tool}'{RESET}")
+        elif live_limits[tool] != local_limits[tool]:
+            changes.append(f"{YELLOW}~ Modified limits for tool '{tool}'{RESET}")
+
+    return changes
 
 
 def cmd_validate(args: argparse.Namespace) -> None:
-    yaml_content = read_manifest_file(args.file)
+    manifest_doc = load_manifest(args.file)
     print(f"{CYAN}Validating {args.file} against Reflex OPA compiler...{RESET}")
-    res = api_request("/api/v1/guardrails/validate", method="POST", data={"manifest_yaml": yaml_content})
+    res = api_request("/api/v1/guardrails/validate", method="POST", data={"manifest": manifest_doc})
 
     if res.get("valid"):
         print(f"{GREEN}✓ Syntax & OPA compilation valid! 0 errors found.{RESET}")
@@ -115,38 +192,54 @@ def cmd_validate(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def _build_export_path(scope: str, target_id: str | None = None, fmt: str = "json") -> str:
+    raw_scope = (scope or "global").strip()
+    if raw_scope == "fleet":
+        return f"/api/v1/guardrails/export/fleet?format={fmt}"
+    if target_id is None and ":" in raw_scope:
+        raw_scope, target_id = raw_scope.split(":", 1)
+    path = f"/api/v1/guardrails/export/{urllib.parse.quote(raw_scope)}"
+    if target_id and raw_scope not in ("global", "fleet"):
+        path += f"/{urllib.parse.quote(str(target_id))}"
+    return f"{path}?format={fmt}"
+
+
 def cmd_diff(args: argparse.Namespace) -> None:
-    yaml_content = read_manifest_file(args.file)
-    # Parse scope from yaml if possible
-    scope = "global"
-    for line in yaml_content.splitlines():
-        if line.strip().startswith("scope:"):
-            scope = line.split(":", 1)[1].strip().strip("\"'")
-            break
+    manifest_doc = load_manifest(args.file)
+    scope = manifest_doc.get("metadata", {}).get("scope", "global")
+    target_id = manifest_doc.get("metadata", {}).get("target_id")
+
+    export_path = _build_export_path(scope, target_id, "json")
 
     print(f"{CYAN}Comparing {args.file} against active live config ({scope})...{RESET}")
-    # Export current
     try:
-        live_manifest = api_request(f"/api/v1/guardrails/export/{scope}?format=json")
+        live_manifest = api_request(export_path)
+        if not isinstance(live_manifest, dict):
+            live_manifest = {}
     except Exception:
         live_manifest = {}
 
-    val_res = api_request("/api/v1/guardrails/validate", method="POST", data={"manifest_yaml": yaml_content})
+    val_res = api_request("/api/v1/guardrails/validate", method="POST", data={"manifest": manifest_doc})
     if not val_res.get("valid"):
-        print(f"{RED}Error: Local manifest has syntax errors:{RESET}")
+        print(f"{RED}Error: Local manifest has syntax/compiler errors:{RESET}")
         for e in val_res.get("errors", []):
             print(f"  • {e}")
         sys.exit(1)
 
     print(f"\n{BOLD}Proposed Changes vs Live Gateway ({scope}):{RESET}")
-    # Show diff if changes endpoint available or summary
-    print(f"{GREEN}+ Ready to deploy{RESET}")
+    changes = compute_manifest_diff(live_manifest, manifest_doc)
+    if not changes:
+        print(f"{GREEN}✓ No changes detected. Local manifest matches active live gateway config.{RESET}")
+    else:
+        for c in changes:
+            print(f"  {c}")
+        print(f"\n{GREEN}Ready to deploy.{RESET}")
 
 
 def cmd_apply(args: argparse.Namespace) -> None:
-    yaml_content = read_manifest_file(args.file)
+    manifest_doc = load_manifest(args.file)
     print(f"{CYAN}1/2 Validating {args.file}...{RESET}")
-    val_res = api_request("/api/v1/guardrails/validate", method="POST", data={"manifest_yaml": yaml_content})
+    val_res = api_request("/api/v1/guardrails/validate", method="POST", data={"manifest": manifest_doc})
     if not val_res.get("valid"):
         print(f"{RED}Validation failed:{RESET}")
         for e in val_res.get("errors", []):
@@ -167,34 +260,40 @@ def cmd_apply(args: argparse.Namespace) -> None:
         "/api/v1/guardrails/import",
         method="POST",
         data={
-            "manifest_yaml": yaml_content,
+            "manifest": manifest_doc,
             "change_summary": summary,
         },
     )
 
-    ver = res.get("version")
-    ver_id = res.get("id")
-    scope = res.get("scope")
+    ver = res.get("version", res.get("applied", {}).get("version", "latest"))
+    ver_id = res.get("id", res.get("applied", {}).get("id", "-"))
+    scope = res.get("scope", res.get("applied", {}).get("scope", "global"))
     print(f"{GREEN}✓ Successfully deployed version v{ver} (Snapshot ID #{ver_id}, Scope: {scope}){RESET}")
     print(f"Enforcement rules compiled to OPA engine and active immediately.")
 
 
 def cmd_export(args: argparse.Namespace) -> None:
-    scope = args.scope or "global"
-    print(f"{CYAN}Exporting guardrail manifest for scope '{scope}'...{RESET}", file=sys.stderr)
-    yaml_text = api_request(f"/api/v1/guardrails/export/{scope}?format=yaml")
+    fmt = getattr(args, "format", "json")
+    raw_scope = args.scope or "global"
+    print(f"{CYAN}Exporting guardrail configuration for scope '{raw_scope}' ({fmt})...{RESET}", file=sys.stderr)
+    res = api_request(_build_export_path(raw_scope, None, fmt))
+    if isinstance(res, (dict, list)):
+        output_text = json.dumps(res, indent=2)
+    else:
+        output_text = str(res)
+
     if args.output:
         with open(args.output, "w", encoding="utf-8") as f:
-            f.write(yaml_text)
+            f.write(output_text)
         print(f"{GREEN}✓ Exported to {args.output}{RESET}", file=sys.stderr)
     else:
-        sys.stdout.write(yaml_text)
+        sys.stdout.write(output_text + "\n")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="reflex",
-        description="Reflex Guardrails & Security CLI: Test, diff, and deploy guardrails from terminal or GitOps",
+        description="Reflex Guardrails & Security CLI: Test, diff, and deploy guardrails via standard JSON API",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -203,26 +302,27 @@ def main() -> None:
     gr_sub = gr_parser.add_subparsers(dest="subcommand", required=True)
 
     # validate
-    val_p = gr_sub.add_parser("validate", help="Validate YAML manifest syntax and test OPA compilation")
-    val_p.add_argument("-f", "--file", required=True, help="Path to YAML manifest file")
+    val_p = gr_sub.add_parser("validate", help="Validate JSON manifest syntax and test OPA compilation")
+    val_p.add_argument("-f", "--file", required=True, help="Path to JSON/YAML manifest file")
     val_p.add_argument("-v", "--verbose", action="store_true", help="Print compiled OPA Rego")
     val_p.set_defaults(func=cmd_validate)
 
     # diff
-    diff_p = gr_sub.add_parser("diff", help="Diff local manifest against active gateway config")
-    diff_p.add_argument("-f", "--file", required=True, help="Path to YAML manifest file")
+    diff_p = gr_sub.add_parser("diff", help="Diff local JSON manifest against active live gateway config")
+    diff_p.add_argument("-f", "--file", required=True, help="Path to JSON/YAML manifest file")
     diff_p.set_defaults(func=cmd_diff)
 
     # apply
-    apply_p = gr_sub.add_parser("apply", help="Validate and apply manifest to live gateway")
-    apply_p.add_argument("-f", "--file", required=True, help="Path to YAML manifest file")
+    apply_p = gr_sub.add_parser("apply", help="Validate and apply JSON manifest to live gateway")
+    apply_p.add_argument("-f", "--file", required=True, help="Path to JSON/YAML manifest file")
     apply_p.add_argument("-m", "--message", help="Commit audit summary message")
     apply_p.add_argument("-y", "--yes", action="store_true", help="Skip confirmation prompt")
     apply_p.set_defaults(func=cmd_apply)
 
     # export
-    exp_p = gr_sub.add_parser("export", help="Export active guardrail manifest")
-    exp_p.add_argument("scope", nargs="?", default="global", help="Scope to export (global or class:<id>)")
+    exp_p = gr_sub.add_parser("export", help="Export active guardrail manifest as JSON")
+    exp_p.add_argument("scope", nargs="?", default="global", help="Scope to export (global, fleet, or class:<id>)")
+    exp_p.add_argument("--format", choices=["json", "yaml"], default="json", help="Export format (default: json)")
     exp_p.add_argument("-o", "--output", help="Save output to file")
     exp_p.set_defaults(func=cmd_export)
 

@@ -56,8 +56,11 @@ func Verify(ctx context.Context, pool *pgxpool.Pool) (*VerifyResult, error) {
 			AgentID:              agentID,
 			AgentClassID:         agentClassID,
 			Action:               action,
+			BankConnectionID:     row.BankConnectionID.String,
 			Decision:             decision,
 			DenyStage:            denyStage,
+			DenyRule:             row.DenyRule.String,
+			DenyRef:              row.DenyRef.String,
 			GovernanceOverheadMs: govOverhead,
 			Reason:               reason,
 		}

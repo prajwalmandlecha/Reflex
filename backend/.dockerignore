@@ -1,0 +1,8 @@
+# Local virtualenv (80 MB) and caches must never enter the build context/image
+.venv
+__pycache__/
+*.py[cod]
+.pytest_cache
+.env
+*.md
+Dockerfile

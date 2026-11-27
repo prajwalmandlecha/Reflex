@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { api } from '@/lib/api';
 import type { MetricsSnapshot } from '@/lib/types';
@@ -8,7 +8,13 @@ import { LatencyBreakdownBar } from '@/components/gov/latency-breakdown';
 import { LiveMetricsPanel } from '@/components/gov/live-metrics-panel';
 import { OverheadGauge } from '@/components/gov/overhead-gauge';
 
-export function PerformanceView({ loading = false }: { loading?: boolean }) {
+export function PerformanceView({
+  loading = false,
+  embedded = false,
+}: {
+  loading?: boolean;
+  embedded?: boolean;
+}) {
   const { data: wsMetrics, isConnected } = useWebSocket<MetricsSnapshot>('/ws/metrics');
   const [initialMetrics, setInitialMetrics] = useState<MetricsSnapshot | null>(null);
 
@@ -20,8 +26,11 @@ export function PerformanceView({ loading = false }: { loading?: boolean }) {
   const p = currentMetrics?.latency_percentiles || {};
 
   const totalP50 = p['total_ms']?.p50 || 0;
-  const overheadP50 = p['governance_overhead_ms']?.p50 || 0;
+  const governanceP50 = p['governance_overhead_ms']?.p50 || 0;
   const downstreamP50 = p['downstream_ms']?.p50 || 0;
+  // Gateway overhead = everything this proxy spends outside the upstream call
+  // (auth, config, parse, governance stages, response write, audit enqueue).
+  const overheadP50 = Math.max(totalP50 - downstreamP50, 0);
   const ksP50 = p['killswitch_ms']?.p50 || 0;
   const constP50 = p['constraint_ms']?.p50 || 0;
   const policyP50 = p['policy_ms']?.p50 || 0;
@@ -34,29 +43,35 @@ export function PerformanceView({ loading = false }: { loading?: boolean }) {
   const noLiveTraffic = metricsLoaded && (currentMetrics?.total_requests || 0) === 0;
 
   return (
-    <div className="space-y-6 p-4">
+    <div className={embedded ? 'space-y-4' : 'flex flex-col gap-4 p-4'}>
       {/* Header */}
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h1 className="font-mono text-sm text-ink-primary font-bold">
-            Performance & Latency Instrumentation
-          </h1>
-          <p className="font-sans text-xs text-ink-secondary mt-0.5">
-            Real-time per-stage governance overhead tracking, latency breakdown, and P95/P99 metrics.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="border border-white/[0.06] bg-slate-900 px-3 py-1.5 font-mono text-xs text-ink-secondary">
-            Requests/sec: <strong className="text-emerald-400 font-semibold">{(currentMetrics?.requests_per_second || 0).toFixed(1)}</strong>
+        {!embedded ? (
+          <div>
+            <h2 className="text-sm text-ink-primary font-semibold">
+              Performance &amp; Latency
+            </h2>
+            <p className="font-sans text-xs text-ink-secondary mt-0.5">
+              Real-time per-stage governance overhead tracking and P50/P95/P99 latency percentiles.
+            </p>
           </div>
-          <div className="border border-white/[0.06] bg-slate-900 px-3 py-1.5 font-mono text-xs text-ink-secondary">
+        ) : (
+          <div className="text-xs text-ink-secondary">
+            Live per-stage governance overhead percentiles ({isConnected ? 'streaming' : 'polling'})
+          </div>
+        )}
+        <div className="flex items-center gap-3">
+          <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] px-3 py-1.5 font-mono text-xs text-ink-secondary tabular">
+            Requests/sec: <strong className="text-signal-healthy font-semibold">{(currentMetrics?.requests_per_second || 0).toFixed(1)}</strong>
+          </div>
+          <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] px-3 py-1.5 font-mono text-xs text-ink-secondary tabular">
             Window: <strong className="text-accent font-semibold">{currentMetrics?.window_seconds || 300}s</strong>
           </div>
         </div>
       </div>
 
       {currentMetrics === null || loading ? (
-        <div className="space-y-3 rounded-lg border border-white/[0.06] bg-slate-900/60 p-6">
+        <div className="glass space-y-3 rounded-xl border-white/[0.08] p-6">
           {[0, 1, 2].map((i) => (
             <div key={i} className="flex items-center gap-3 animate-pulse" style={{ animationDelay: `${i * 120}ms` }}>
               <span className="h-8 w-24 rounded bg-white/[0.05]" />
@@ -69,46 +84,43 @@ export function PerformanceView({ loading = false }: { loading?: boolean }) {
           </p>
         </div>
       ) : noLiveTraffic ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/[0.08] bg-slate-900/40 p-12 text-center">
-          <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-signal-caution" />
-          <p className="font-mono text-xs font-semibold text-ink-primary">
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.08] bg-white/[0.015] p-10 text-center">
+          <p className="text-xs font-medium text-ink-primary">
             No live traffic in this window
           </p>
-          <p className="max-w-md font-sans text-xs leading-relaxed text-ink-secondary">
-            These percentiles are measured live from governed tool calls flowing through the
-            gateway. Historical calls are not replayed here — point an agent at the gateway
-            (see the Connection Guide in the Agents tab) and per-stage latency will appear as
-            calls are governed.
+          <p className="max-w-md text-xs leading-relaxed text-ink-secondary">
+            Percentiles are measured live from governed tool calls flowing through the gateway.
+            Connect an agent from the Agents view to see per-stage latency here.
           </p>
         </div>
       ) : (
         <>
       {/* Top Stat Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-border bg-slate-900/80 p-4">
+        <div className="glass rounded-xl border-white/[0.08] p-5">
           <p className="text-xs text-ink-secondary">Total Requests</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-white">
+          <p className="mt-1 font-mono text-2xl font-bold text-ink-primary tabular">
             {currentMetrics?.total_requests || 0}
           </p>
-          <div className="mt-2 flex items-center gap-3 font-mono text-[11px]">
-            <span className="text-emerald-400">Allow: {currentMetrics?.allow_count || 0}</span>
-            <span className="text-rose-400">Deny: {currentMetrics?.deny_count || 0}</span>
+          <div className="mt-2 flex items-center gap-3 font-mono text-[11px] tabular">
+            <span className="text-signal-healthy">Allow: {currentMetrics?.allow_count || 0}</span>
+            <span className="text-signal-stopped">Deny: {currentMetrics?.deny_count || 0}</span>
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-slate-900/80 p-4">
-          <p className="text-xs text-ink-secondary">Governance Overhead (p50)</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-amber-400">
+        <div className="glass rounded-xl border-white/[0.08] p-5">
+          <p className="text-xs text-ink-secondary">Gateway Overhead (p50)</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-amber-400 tabular">
             {overheadP50.toFixed(2)}ms
           </p>
-          <p className="mt-2 text-xs text-ink-secondary/70">
-            Killswitch + Constraint + OPA + Spend
+          <p className="mt-2 text-xs text-ink-secondary/70 tabular">
+            Governance stage: {governanceP50.toFixed(2)}ms · auth, config, parse, write
           </p>
         </div>
 
-        <div className="rounded-lg border border-border bg-slate-900/80 p-4">
+        <div className="glass rounded-xl border-white/[0.08] p-5">
           <p className="text-xs text-ink-secondary">Downstream Bank Hop (p50)</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-emerald-400">
+          <p className="mt-1 font-mono text-2xl font-bold text-signal-healthy tabular">
             {downstreamP50.toFixed(2)}ms
           </p>
           <p className="mt-2 text-xs text-ink-secondary/70">
@@ -116,9 +128,9 @@ export function PerformanceView({ loading = false }: { loading?: boolean }) {
           </p>
         </div>
 
-        <div className="rounded-lg border border-border bg-slate-900/80 p-4">
+        <div className="glass rounded-xl border-white/[0.08] p-5">
           <p className="text-xs text-ink-secondary">Total Request Time (p50)</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-accent">
+          <p className="mt-1 font-mono text-2xl font-bold text-accent tabular">
             {totalP50.toFixed(2)}ms
           </p>
           <p className="mt-2 text-xs text-ink-secondary/70">
@@ -128,14 +140,14 @@ export function PerformanceView({ loading = false }: { loading?: boolean }) {
       </div>
 
       {/* Main Grid: Gauge + Stacked Bar */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="lg:col-span-1">
-          <OverheadGauge overheadMs={overheadP50} totalMs={totalP50} />
+          <OverheadGauge overheadMs={overheadP50} governanceMs={governanceP50} totalMs={totalP50} />
         </div>
 
-        <div className="lg:col-span-2 rounded-lg border border-border bg-slate-900/80 p-5 flex flex-col justify-between">
+        <div className="lg:col-span-2 glass rounded-xl border-white/[0.08] p-5 flex flex-col justify-between">
           <div>
-            <h3 className="font-mono text-xs font-semibold text-white mb-1">
+            <h3 className="text-[13px] font-medium text-ink-primary mb-1">
               Median Latency Stacked Breakdown
             </h3>
             <p className="font-sans text-xs text-ink-secondary mb-4">
@@ -151,14 +163,14 @@ export function PerformanceView({ loading = false }: { loading?: boolean }) {
             />
           </div>
 
-          <div className="mt-6 pt-4 border-t border-white/[0.06] grid grid-cols-2 gap-4 font-mono text-xs">
+          <div className="mt-6 pt-4 border-t border-white/[0.06] grid grid-cols-2 gap-4 font-mono text-xs tabular">
             <div>
-              <span className="text-ink-secondary text-[11px]">Denials by Stage:</span>
+              <span className="font-sans text-ink-secondary text-[11px]">Denials by Stage:</span>
               <div className="mt-2 space-y-1">
                 {Object.entries(currentMetrics?.deny_by_stage || {}).map(([st, cnt]) => (
                   <div key={st} className="flex justify-between text-ink-primary">
                     <span className="capitalize">{st || 'other'}:</span>
-                    <strong className="text-rose-400 font-bold">{cnt}</strong>
+                    <strong className="text-signal-stopped font-bold">{cnt}</strong>
                   </div>
                 ))}
                 {Object.keys(currentMetrics?.deny_by_stage || {}).length === 0 && (
@@ -168,7 +180,7 @@ export function PerformanceView({ loading = false }: { loading?: boolean }) {
             </div>
 
             <div>
-              <span className="text-ink-secondary text-[11px]">95th Percentile Overhead:</span>
+              <span className="font-sans text-ink-secondary text-[11px]">95th Percentile Overhead:</span>
               <p className="mt-1 font-mono text-xl font-bold text-amber-300">
                 {(p['governance_overhead_ms']?.p95 || 0).toFixed(2)}ms
               </p>

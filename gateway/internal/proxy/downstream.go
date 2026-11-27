@@ -28,14 +28,10 @@ func extractRequestID(bodyBytes []byte) any {
 // governCall — a failed downstream call must not consume budget. On success it
 // returns (true, respBytes) so callers can surface the real downstream response
 // in the live governance event stream.
-func (p *MCPProxy) proxyToTarget(w http.ResponseWriter, r *http.Request, targetBaseURL string, bodyBytes []byte, serviceName ...string) (bool, []byte) {
-	// mcp_url is stored as the complete MCP endpoint (e.g. https://mcp.exa.ai/mcp
-	// or https://mockhero.dev/mcp/agent). Use it verbatim — do NOT append /mcp,
-	// which corrupts endpoints that already include a path segment.
+func (p *MCPProxy) proxyToTarget(w http.ResponseWriter, r *http.Request, targetBaseURL string, bodyBytes []byte, serviceName ...string) (bool, []byte, float64) {
+	upstreamStart := time.Now()
+	// Do not forward client query strings downstream; use configured endpoint URL verbatim.
 	targetURL := targetBaseURL
-	if r.URL.RawQuery != "" {
-		targetURL += "?" + r.URL.RawQuery
-	}
 
 	connID := ""
 	if len(serviceName) > 0 {
@@ -50,7 +46,7 @@ func (p *MCPProxy) proxyToTarget(w http.ResponseWriter, r *http.Request, targetB
 	if resp == nil {
 		p.logger.Error("failed to reach target MCP Server", "target", targetBaseURL)
 		p.sendErrorResponse(w, r, reqID, fmt.Sprintf("downstream MCP Server (%s) unreachable", targetBaseURL))
-		return false, nil
+		return false, nil, ms(time.Since(upstreamStart))
 	}
 	defer resp.Body.Close()
 
@@ -62,7 +58,7 @@ func (p *MCPProxy) proxyToTarget(w http.ResponseWriter, r *http.Request, targetB
 	prefix, err := io.ReadAll(io.LimitReader(resp.Body, sessionProbe))
 	if err != nil {
 		p.sendErrorResponse(w, r, reqID, "error reading downstream response")
-		return false, nil
+		return false, nil, ms(time.Since(upstreamStart))
 	}
 
 	// Detect "Session has been terminated" and retry with a fresh session
@@ -74,29 +70,34 @@ func (p *MCPProxy) proxyToTarget(w http.ResponseWriter, r *http.Request, targetB
 		resp2 := p.doProxyRequest(r, targetURL, bodyBytes, true, connID)
 		if resp2 == nil {
 			p.sendErrorResponse(w, r, reqID, fmt.Sprintf("downstream MCP Server (%s) unreachable", targetBaseURL))
-			return false, nil
+			return false, nil, ms(time.Since(upstreamStart))
 		}
 		defer resp2.Body.Close()
 		respBytes, err := io.ReadAll(resp2.Body)
 		if err != nil {
 			p.sendErrorResponse(w, r, reqID, "error reading downstream response")
-			return false, nil
+			return false, nil, ms(time.Since(upstreamStart))
 		}
 		for k, vv := range resp2.Header {
+			if strings.EqualFold(k, "Mcp-Session-Id") || strings.EqualFold(k, "Set-Cookie") {
+				continue
+			}
 			for _, v := range vv {
 				w.Header().Add(k, v)
 			}
 		}
 		w.WriteHeader(resp2.StatusCode)
-		w.Write(respBytes)
-		return resp2.StatusCode < 500, respBytes
+		_, _ = w.Write(respBytes)
+		return resp2.StatusCode < 500, respBytes, ms(time.Since(upstreamStart))
 	}
 
-	// Stream the response to the client while capturing the full body for the
-	// live governance event stream. A TeeReader forwards bytes as they arrive
-	// (no full buffering of large SSE responses) while a buffer accumulates the
-	// same bytes for parseResponseData.
+	// Stream the response to the client while capturing the body for the
+	// live governance event stream and audit log. Never refund downstream
+	// executions because a client disconnects while writing the response.
 	for k, vv := range resp.Header {
+		if strings.EqualFold(k, "Mcp-Session-Id") || strings.EqualFold(k, "Set-Cookie") {
+			continue
+		}
 		for _, v := range vv {
 			w.Header().Add(k, v)
 		}
@@ -106,14 +107,32 @@ func (p *MCPProxy) proxyToTarget(w http.ResponseWriter, r *http.Request, targetB
 	var captured bytes.Buffer
 	captured.Write(prefix)
 	if _, err := w.Write(prefix); err != nil {
-		return false, nil
+		p.logger.Warn("client disconnected before response prefix write", "target", targetURL, "error", err)
+		_, _ = io.Copy(&captured, resp.Body)
+		return resp.StatusCode < 500, captured.Bytes(), ms(time.Since(upstreamStart))
 	}
-	_, err = io.Copy(io.MultiWriter(w, &captured), resp.Body)
-	if err != nil {
-		p.logger.Warn("error streaming downstream response", "target", targetURL, "error", err)
-		return false, nil
+	buf := make([]byte, 32*1024)
+	clientFailed := false
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			captured.Write(buf[:n])
+			if !clientFailed {
+				if _, wErr := w.Write(buf[:n]); wErr != nil {
+					clientFailed = true
+					p.logger.Warn("client disconnected while streaming downstream response", "target", targetURL, "error", wErr)
+				}
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			p.logger.Warn("error reading downstream response", "target", targetURL, "error", readErr)
+			return false, nil, ms(time.Since(upstreamStart))
+		}
 	}
-	return resp.StatusCode < 500, captured.Bytes()
+	return resp.StatusCode < 500, captured.Bytes(), ms(time.Since(upstreamStart))
 }
 
 // parseResponseData converts a raw downstream response body into a structured
@@ -124,8 +143,26 @@ func (p *MCPProxy) parseResponseData(respBytes []byte) any {
 	if len(respBytes) == 0 {
 		return nil
 	}
+	rawStr := strings.TrimSpace(string(respBytes))
+	if strings.HasPrefix(rawStr, "event:") || strings.HasPrefix(rawStr, "data:") {
+		// Extract the JSON payload from the last/combined SSE data line so
+		// redactValue can inspect fields instead of treating the SSE stream as raw text.
+		var dataLines []string
+		for _, ln := range strings.Split(rawStr, "\n") {
+			trimmed := strings.TrimSpace(ln)
+			if strings.HasPrefix(trimmed, "data:") {
+				d := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
+				if d != "" && d != "[DONE]" {
+					dataLines = append(dataLines, d)
+				}
+			}
+		}
+		if len(dataLines) > 0 {
+			rawStr = dataLines[len(dataLines)-1]
+		}
+	}
 	var envelope map[string]any
-	if err := json.Unmarshal(respBytes, &envelope); err != nil {
+	if err := json.Unmarshal([]byte(rawStr), &envelope); err != nil {
 		return string(respBytes)
 	}
 	// MCP JSON-RPC response: prefer the result payload.
@@ -161,15 +198,12 @@ func (p *MCPProxy) doProxyRequest(r *http.Request, targetURL string, bodyBytes [
 		return nil
 	}
 
-	for k, vv := range r.Header {
-		// Don't forward the client's session ID — the gateway manages downstream sessions.
-		// Don't forward the agent's Authorization header either: the JWT is the
-		// gateway's trust boundary and must never leak to downstream bank servers.
-		if strings.EqualFold(k, "Mcp-Session-Id") || strings.EqualFold(k, "Authorization") {
-			continue
-		}
-		for _, v := range vv {
-			outReq.Header.Add(k, v)
+	allowedHeaders := []string{"Content-Type", "Accept", "Accept-Encoding", "Idempotency-Key", "X-Idempotency-Key"}
+	for _, h := range allowedHeaders {
+		if vv := r.Header.Values(h); len(vv) > 0 {
+			for _, v := range vv {
+				outReq.Header.Add(h, v)
+			}
 		}
 	}
 	outReq.Header.Set("X-Forwarded-By", "agp-gateway")
@@ -228,6 +262,10 @@ func (p *MCPProxy) doFetchTools(r *http.Request, connID, targetURL string, bodyB
 	outReq.Header.Set("Content-Type", "application/json")
 	outReq.Header.Set("Accept", "application/json, text/event-stream")
 
+	if connID != "" {
+		injectDownstreamAuth(outReq, p.authForConnection(connID))
+	}
+
 	if forceNewSession {
 		if sessID := p.createDownstreamSession(r.Context(), connID, targetURL); sessID != "" {
 			outReq.Header.Set("Mcp-Session-Id", sessID)
@@ -279,20 +317,23 @@ func (p *MCPProxy) doFetchTools(r *http.Request, connID, targetURL string, bodyB
 
 // --- Downstream Session Management ---
 
-// sessionKey builds the Redis key for a downstream session. The connection ID
-// is included so two connections pointing at the SAME MCP URL but with
-// DIFFERENT credentials don't share a session (a session is scoped to the
-// authenticated downstream identity, not just the URL).
-func sessionKey(connID, targetURL string) string {
-	if connID != "" {
-		return fmt.Sprintf("mcp:auto_session:%s:%s", connID, targetURL)
+// sessionKey builds the Redis key for a downstream session, isolated by agent,
+// connection ID, and target URL so agents never share stateful downstream MCP sessions.
+func sessionKey(agentID, connID, targetURL string) string {
+	agentPart := agentID
+	if agentPart == "" {
+		agentPart = "anon"
 	}
-	return fmt.Sprintf("mcp:auto_session:%s", targetURL)
+	if connID != "" {
+		return fmt.Sprintf("mcp:auto_session:%s:%s:%s", agentPart, connID, targetURL)
+	}
+	return fmt.Sprintf("mcp:auto_session:%s:%s", agentPart, targetURL)
 }
 
 func (p *MCPProxy) getOrCreateDownstreamSession(ctx context.Context, connID, targetURL string) string {
+	agentID := agentIDFromCtx(ctx)
 	if p.rdb != nil {
-		key := sessionKey(connID, targetURL)
+		key := sessionKey(agentID, connID, targetURL)
 		if val, err := p.rdb.Get(ctx, key).Result(); err == nil && val != "" {
 			return val
 		}
@@ -315,6 +356,9 @@ func (p *MCPProxy) getOrCreateDownstreamSession(ctx context.Context, connID, tar
 	}
 	initReq.Header.Set("Content-Type", "application/json")
 	initReq.Header.Set("Accept", "application/json, text/event-stream")
+	if connID != "" {
+		injectDownstreamAuth(initReq, p.authForConnection(connID))
+	}
 
 	resp, err := p.client.Do(initReq)
 	if err != nil {
@@ -325,7 +369,7 @@ func (p *MCPProxy) getOrCreateDownstreamSession(ctx context.Context, connID, tar
 	// Stateless servers may not return a session; only cache it if present.
 	sessID := resp.Header.Get("Mcp-Session-Id")
 	if sessID != "" && p.rdb != nil {
-		key := sessionKey(connID, targetURL)
+		key := sessionKey(agentID, connID, targetURL)
 		p.rdb.Set(ctx, key, sessID, 1*time.Hour)
 	}
 
@@ -335,7 +379,7 @@ func (p *MCPProxy) getOrCreateDownstreamSession(ctx context.Context, connID, tar
 // invalidateDownstreamSession removes the cached session for a target.
 func (p *MCPProxy) invalidateDownstreamSession(ctx context.Context, connID, targetURL string) {
 	if p.rdb != nil {
-		key := sessionKey(connID, targetURL)
+		key := sessionKey(agentIDFromCtx(ctx), connID, targetURL)
 		p.rdb.Del(ctx, key)
 	}
 }
@@ -359,6 +403,9 @@ func (p *MCPProxy) createDownstreamSession(ctx context.Context, connID, targetUR
 	}
 	initReq.Header.Set("Content-Type", "application/json")
 	initReq.Header.Set("Accept", "application/json, text/event-stream")
+	if connID != "" {
+		injectDownstreamAuth(initReq, p.authForConnection(connID))
+	}
 
 	resp, err := p.client.Do(initReq)
 	if err != nil {
@@ -369,7 +416,7 @@ func (p *MCPProxy) createDownstreamSession(ctx context.Context, connID, targetUR
 	// Stateless servers may not return a session; only cache it if present.
 	sessID := resp.Header.Get("Mcp-Session-Id")
 	if sessID != "" && p.rdb != nil {
-		key := sessionKey(connID, targetURL)
+		key := sessionKey(agentIDFromCtx(ctx), connID, targetURL)
 		p.rdb.Set(ctx, key, sessID, 1*time.Hour)
 	}
 	return sessID

@@ -45,34 +45,198 @@ def _non_fatal_cache(fn):
     return wrapper
 
 
-async def load_fleet_caps() -> dict:
+async def load_fleet_caps(conn=None) -> dict:
     """Load the global fleet caps from the fleet_caps table.
 
     Returns {tool_name: [{param, window, limit_cents}]}. Empty dict when none
     are configured. Used to inject fleet-scoped shared_caps into every agent's
     effective_constraints."""
-    pool = get_pool()
-    async with pool.acquire() as conn:
+    if conn is not None:
         row = await conn.fetchrow("SELECT caps FROM fleet_caps WHERE id = 1")
+    else:
+        pool = get_pool()
+        async with pool.acquire() as c:
+            row = await c.fetchrow("SELECT caps FROM fleet_caps WHERE id = 1")
     if not row:
         return {}
     raw = row["caps"]
     return json.loads(raw) if isinstance(raw, str) else (raw or {})
 
 
-async def load_fleet_rate_limits() -> dict:
+async def load_fleet_rate_limits(conn=None) -> dict:
     """Load the global fleet rate limits from the fleet_caps table.
 
     Returns {tool_name: [{max_calls, window_seconds}]}. Empty dict when none
     are configured. Used to inject fleet-scoped shared_rate_limits into every
     agent's effective_constraints."""
-    pool = get_pool()
-    async with pool.acquire() as conn:
+    if conn is not None:
         row = await conn.fetchrow("SELECT rate_limits FROM fleet_caps WHERE id = 1")
+    else:
+        pool = get_pool()
+        async with pool.acquire() as c:
+            row = await c.fetchrow("SELECT rate_limits FROM fleet_caps WHERE id = 1")
     if not row:
         return {}
     raw = row["rate_limits"]
     return json.loads(raw) if isinstance(raw, str) else (raw or {})
+
+
+
+# ---------------------------------------------------------------------------
+# Constraint shape normalisation + class-cap translation
+# ---------------------------------------------------------------------------
+# The gateway reads a specific per-tool constraint vocabulary:
+#   rate_limit: {max_calls, window_seconds}
+#   params:     {<param>: {max, daily_cents, hourly_cents, monthly_cents}}
+#   shared_caps / shared_rate_limits / time_window
+# Older class data (and hand-written seeds) use the legacy shorthand
+#   {max_amount, max_daily_count, allowed_currencies}
+# which the gateway silently ignores. Normalise at cache time so a class
+# written with either vocabulary is enforced.
+
+_LEGACY_MONEY_KEYS = ("max_amount", "amount", "max_amount_cents")
+_GATEWAY_RULE_KEYS = ("params", "rate_limit", "shared_caps", "shared_rate_limits", "time_window")
+
+
+def _record_field(row: Any, name: str, default: Any = None) -> Any:
+    """Read a column from an asyncpg Record without assuming the caller's query
+    selected it (unit tests and older call sites build synthetic rows)."""
+    try:
+        keys = row.keys()
+    except AttributeError:
+        return default
+    return row[name] if name in keys else default
+
+
+def decode_key_list(value: Any) -> list[str]:
+    """Normalize a JSONB key list that may arrive as a list or nested JSON string."""
+    seen = 0
+    while isinstance(value, str) and seen < 3:
+        try:
+            value = json.loads(value)
+        except (json.JSONDecodeError, TypeError):
+            return []
+        seen += 1
+    return [str(v) for v in value] if isinstance(value, list) else []
+
+
+def serialize_tool_summary(t: Any) -> dict[str, Any]:
+    """Build a uniform UI/API tool dictionary including redaction metadata."""
+    schema = _record_field(t, "input_schema", {})
+    if isinstance(schema, str):
+        schema = json.loads(schema)
+    return {
+        "id": str(t["id"]),
+        "name": t["name"],
+        "description": t["description"] or "",
+        "input_schema": schema or {},
+        "exposed": t["exposed"],
+        "sensitive_response": bool(_record_field(t, "sensitive_response", False)),
+        "redact_request_keys": decode_key_list(_record_field(t, "redact_request_keys", [])),
+        "redact_response_keys": decode_key_list(_record_field(t, "redact_response_keys", [])),
+    }
+
+
+def normalize_constraint_vocabulary(constraints: dict | None) -> dict:
+    """Translate legacy per-tool constraint shorthand into the gateway shape."""
+    out: dict[str, Any] = {}
+    for tool_name, raw_rule in (constraints or {}).items():
+        if not isinstance(raw_rule, dict):
+            continue
+        rule = {k: v for k, v in raw_rule.items() if k in _GATEWAY_RULE_KEYS and isinstance(v, (dict, list))}
+        params = dict(rule.get("params") or {})
+
+        # max_amount: per-call ceiling in major units (dollars) on the money param.
+        if "max_amount" in raw_rule:
+            try:
+                cap = float(raw_rule["max_amount"])
+            except (TypeError, ValueError):
+                cap = 0.0
+            if cap > 0:
+                slot = params.setdefault("amount", {})
+                if isinstance(slot, dict):
+                    slot.setdefault("max", cap)
+
+        # max_daily_count: a 24h window rate limit on the tool.
+        if "max_daily_count" in raw_rule:
+            try:
+                calls = int(raw_rule["max_daily_count"])
+            except (TypeError, ValueError):
+                calls = 0
+            if calls > 0:
+                rl = dict(rule.get("rate_limit") or {})
+                rl.setdefault("max_calls", calls)
+                rl.setdefault("window_seconds", 86400)
+                rule["rate_limit"] = rl
+
+        if params:
+            rule["params"] = params
+        # allowed_currencies has no gateway representation (it is an enum check,
+        # not a counter); it stays in the class record and is enforced by Rego
+        # only when a policy references it. Leaving it out here keeps the cached
+        # config honest instead of implying an enforcement that does not exist.
+        out[tool_name] = rule
+    return out
+
+
+def _money_params(schema: dict) -> list[str]:
+    """Property names on a tool schema that look like monetary values."""
+    props = (schema or {}).get("properties") or {}
+    money = []
+    for name in props:
+        low = str(name).lower()
+        if low in ("amount", "amount_cents", "value") or low.endswith("amount") or low.endswith("amount_cents"):
+            money.append(str(name))
+    return money
+
+
+def inject_class_caps(constraints: dict, caps: dict | None, tool_schemas: dict, allowed_tools: list[str]) -> dict:
+    """Express class-level spend caps as gateway per-parameter caps.
+
+    Class caps are declared tool-agnostically (per_transaction / hourly / daily
+    in cents). The gateway only knows per-tool parameter caps, so each allowed
+    tool that exposes a money parameter inherits them. Existing per-tool values
+    always win — a class cap is a floor of protection, not an override of a more
+    specific rule.
+    """
+    caps = caps or {}
+    per_txn = float((caps.get("per_transaction") or {}).get("max_amount_cents") or 0)
+    daily = float((caps.get("daily") or {}).get("amount_cents") or 0)
+    hourly = float((caps.get("hourly") or {}).get("amount_cents") or 0)
+    hourly_calls = int((caps.get("hourly") or {}).get("count") or 0)
+    daily_calls = int((caps.get("daily") or {}).get("count") or 0)
+    if not any((per_txn, daily, hourly, hourly_calls, daily_calls)):
+        return constraints
+
+    out = {k: dict(v) if isinstance(v, dict) else v for k, v in (constraints or {}).items()}
+    for tool_name in allowed_tools or []:
+        money = _money_params((tool_schemas.get(tool_name) or {}).get("schema") or {})
+        if not money:
+            continue
+        rule = dict(out.get(tool_name) or {})
+        params = dict(rule.get("params") or {})
+        for param in money:
+            slot = dict(params.get(param) or {})
+            if per_txn > 0:
+                max_val = per_txn if param.lower().endswith("_cents") else per_txn / 100.0
+                slot.setdefault("max", max_val)
+            if daily > 0:
+                slot.setdefault("daily_cents", daily)
+            if hourly > 0:
+                slot.setdefault("hourly_cents", hourly)
+            params[param] = slot
+        rule["params"] = params
+        if hourly_calls > 0 or daily_calls > 0:
+            rl = dict(rule.get("rate_limit") or {})
+            if hourly_calls > 0:
+                rl.setdefault("max_calls", hourly_calls)
+                rl.setdefault("window_seconds", 3600)
+            elif daily_calls > 0:
+                rl.setdefault("max_calls", daily_calls)
+                rl.setdefault("window_seconds", 86400)
+            rule["rate_limit"] = rl
+        out[tool_name] = rule
+    return out
 
 
 def inject_fleet_caps(effective_constraints: dict, fleet_caps: dict) -> dict:
@@ -171,12 +335,12 @@ async def publish_config_update(change_type: str, item_id: str):
 
 
 @_non_fatal_cache
-async def cache_agent_class(class_id: str):
+async def cache_agent_class(class_id: str, conn=None):
     """Compute and cache AgentClass config in Redis, and propagate to child instances."""
-    pool = get_pool()
     redis = get_redis()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
+
+    async def _do_cache_class(c):
+        row = await c.fetchrow(
             "SELECT id, name, default_allowed_tools, default_constraints, default_caps, status FROM agent_classes WHERE id = $1",
             class_id,
         )
@@ -194,23 +358,29 @@ async def cache_agent_class(class_id: str):
         }
         await redis.set(f"agp:class:{class_id}", json.dumps(data))
 
-        # Re-compute and cache effective config for all instances belonging to this class
-        inst_rows = await conn.fetch("SELECT id FROM agent_instances WHERE class_id = $1", class_id)
+        # Re-compute and cache effective config for all instances belonging to this class using the active connection
+        inst_rows = await c.fetch("SELECT id FROM agent_instances WHERE class_id = $1", class_id)
         for inst_row in inst_rows:
-            await cache_agent_instance(inst_row["id"])
+            await cache_agent_instance(inst_row["id"], conn=c)
 
+    if conn is not None:
+        await _do_cache_class(conn)
+    else:
+        pool = get_pool()
+        async with pool.acquire() as c:
+            await _do_cache_class(c)
 
 
 @_non_fatal_cache
-async def cache_agent_instance(agent_id: str):
+async def cache_agent_instance(agent_id: str, conn=None):
     """Compute effective instance config (merged class + instance overrides) and cache in Redis."""
-    pool = get_pool()
     redis = get_redis()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
+
+    async def _do_cache_instance(c):
+        row = await c.fetchrow(
             """
             SELECT i.id, i.class_id, i.status, i.constraint_overrides, i.tool_overrides,
-                   c.default_allowed_tools, c.default_constraints
+                   c.default_allowed_tools, c.default_constraints, c.default_caps
             FROM agent_instances i
             JOIN agent_classes c ON i.class_id = c.id
             WHERE i.id = $1
@@ -227,17 +397,19 @@ async def cache_agent_instance(agent_id: str):
         effective_tools = [t for t in i_tools if t in c_tools] if i_tools is not None else c_tools
 
         c_constraints = json.loads(row["default_constraints"]) if isinstance(row["default_constraints"], str) else (row["default_constraints"] or {})
+        default_caps = _record_field(row, "default_caps", {})
+        c_caps = json.loads(default_caps) if isinstance(default_caps, str) else (default_caps or {})
         i_constraints = json.loads(row["constraint_overrides"]) if isinstance(row["constraint_overrides"], str) else (row["constraint_overrides"] or {})
-        effective_constraints = {**c_constraints, **i_constraints}
+        effective_constraints = normalize_constraint_vocabulary({**c_constraints, **i_constraints})
 
         # Inject global fleet caps (single source of truth) into every agent's
         # effective constraints so the gateway enforces them fleet-wide.
-        fleet_caps = await load_fleet_caps()
+        fleet_caps = await load_fleet_caps(conn=c)
         effective_constraints = inject_fleet_caps(effective_constraints, fleet_caps)
 
         # Inject global fleet rate limits (single source of truth) into every
         # agent's effective constraints so the gateway enforces them fleet-wide.
-        fleet_rate_limits = await load_fleet_rate_limits()
+        fleet_rate_limits = await load_fleet_rate_limits(conn=c)
         effective_constraints = inject_fleet_rate_limits(effective_constraints, fleet_rate_limits)
 
         # Propagate each tool's REQUIRED field list so the gateway can tell a
@@ -245,7 +417,7 @@ async def cache_agent_instance(agent_id: str):
         # (a legitimate call may omit it, e.g. a "scale" multiplier).
         tool_schemas = {}
         if effective_tools:
-            tool_rows = await conn.fetch(
+            tool_rows = await c.fetch(
                 "SELECT name, input_schema FROM tools WHERE name = ANY($1)",
                 effective_tools,
             )
@@ -253,7 +425,12 @@ async def cache_agent_instance(agent_id: str):
                 schema = json.loads(tr["input_schema"]) if isinstance(tr["input_schema"], str) else (tr["input_schema"] or {})
                 tool_schemas[tr["name"]] = {
                     "required": collect_required_fields(schema),
+                    "schema": schema,
                 }
+
+        effective_constraints = inject_class_caps(
+            effective_constraints, c_caps, tool_schemas, effective_tools
+        )
 
         data = {
             "id": row["id"],
@@ -264,6 +441,13 @@ async def cache_agent_instance(agent_id: str):
             "tool_schemas": tool_schemas,
         }
         await redis.set(f"agp:inst:{agent_id}", json.dumps(data))
+
+    if conn is not None:
+        await _do_cache_instance(conn)
+    else:
+        pool = get_pool()
+        async with pool.acquire() as c:
+            await _do_cache_instance(c)
 
 
 @_non_fatal_cache
@@ -276,7 +460,7 @@ async def cache_active_policies():
             "SELECT name, rego_source FROM policies WHERE status = 'active' ORDER BY id ASC"
         )
         sources = [r["rego_source"] for r in rows if r["rego_source"]]
-        combined = "\n\n".join(sources) if sources else ""
+        combined = json.dumps(sources) if sources else "[]"
         await redis.set("agp:policy:active", combined)
 
 
@@ -305,7 +489,7 @@ async def cache_bank_connections():
     redis = get_redis()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, encrypted_creds, status FROM bank_connections WHERE status = 'connected'"
+            "SELECT id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, encrypted_creds, status, sensitive_response FROM bank_connections WHERE status = 'connected'"
         )
         mapping = {}
         for r in rows:
@@ -320,8 +504,7 @@ async def cache_bank_connections():
                 "openapi_spec": r["openapi_spec"],
                 # Decrypted downstream credentials for the gateway to inject.
                 "downstream_auth": _build_downstream_auth(r["credential_type"], r["encrypted_creds"]),
-                # Whether this connection's response body is PII and must be
-                # suppressed (not just key-redacted) in audit/events.
+                "sensitive_response": bool(r["sensitive_response"]),
             }
         await redis.set("agp:connections", json.dumps(mapping))
 @_non_fatal_cache
@@ -333,13 +516,13 @@ async def cache_bank_connections_list():
         rows = await conn.fetch(
             """
             SELECT b.id, b.name, b.source_type, b.mcp_url, b.base_url, b.openapi_spec, b.credential_type,
-                   b.status, b.created_at, b.updated_at
+                   b.status, b.sensitive_response, b.created_at, b.updated_at
             FROM bank_connections b
             ORDER BY b.name ASC
             """
         )
         tools_rows = await conn.fetch(
-            "SELECT id, bank_connection_id, name, description, input_schema, exposed FROM tools"
+            "SELECT id, bank_connection_id, name, description, input_schema, exposed, sensitive_response, redact_request_keys, redact_response_keys FROM tools"
         )
         resources_rows = await conn.fetch(
             "SELECT id, bank_connection_id, uri, name, description, mime_type, exposed FROM resources"
@@ -350,13 +533,7 @@ async def cache_bank_connections_list():
 
     tools_by_conn: dict[str, list[dict[str, Any]]] = {}
     for t in tools_rows:
-        tools_by_conn.setdefault(t["bank_connection_id"], []).append({
-            "id": str(t["id"]),
-            "name": t["name"],
-            "description": t["description"] or "",
-            "input_schema": json.loads(t["input_schema"]) if isinstance(t["input_schema"], str) else (t["input_schema"] or {}),
-            "exposed": t["exposed"],
-        })
+        tools_by_conn.setdefault(t["bank_connection_id"], []).append(serialize_tool_summary(t))
 
     resources_by_conn: dict[str, list[dict[str, Any]]] = {}
     for r in resources_rows:
@@ -393,6 +570,7 @@ async def cache_bank_connections_list():
             "openapi_spec": r["openapi_spec"],
             "credential_type": r["credential_type"],
             "status": r["status"] or "pending",
+            "sensitive_response": bool(_record_field(r, "sensitive_response", False)),
             "created_at": r["created_at"].isoformat() if r["created_at"] else None,
             "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
             "tool_count": len(conn_tools),
@@ -417,7 +595,7 @@ async def cache_tool_routing():
     redis = get_redis()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT name, bank_connection_id, sensitive_response, redact_request_keys, redact_response_keys FROM tools WHERE exposed = true"
+            "SELECT name, bank_connection_id, sensitive_response, redact_request_keys, redact_response_keys FROM tools WHERE exposed = true ORDER BY name, id"
         )
         mapping = {}
         for r in rows:
@@ -427,6 +605,9 @@ async def cache_tool_routing():
                 "connection_id": r["bank_connection_id"],
                 "redact_request": req_keys,
                 "redact_response": resp_keys,
+                # Documented contract: a tool flagged sensitive has its response
+                # body suppressed in audit/events, not merely key-redacted.
+                "sensitive": bool(r["sensitive_response"]),
             }
         await redis.set("agp:tool_routing", json.dumps(mapping))
 

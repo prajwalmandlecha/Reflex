@@ -3,20 +3,22 @@
 import json
 import secrets
 from fastapi import APIRouter, Depends, HTTPException, status
-from app.auth import get_current_user, log_system_action, require_permission
+from app.auth import log_system_action, require_permission
 from app.database import get_pool
 from app.models.agent_instance import AgentInstanceCreate, AgentInstanceResponse, AgentInstanceUpdate
 from app.redis_client import get_redis
 from app.routes.fleet import publish_fleet_event
 from app.routes.tokens import create_agent_jwt
 from app.services.config_propagation import cache_agent_instance, publish_config_update
+from app.services.constraint_validation import validate_class_config
+from app.services.spend_readout import get_agent_spend_buckets, get_agents_daily_spend_dollars
 from app.slugify import slugify
 
 router = APIRouter(prefix="/api/v1/agents", tags=["Agent Instances"])
 
 
 @router.get("", response_model=list[AgentInstanceResponse])
-async def list_agent_instances(current_user: dict = Depends(get_current_user)):
+async def list_agent_instances(current_user: dict = Depends(require_permission("instances:read"))):
     pool = get_pool()
     redis = get_redis()
     fleet_halted = bool(await redis.get("agp:kill:fleet"))
@@ -56,6 +58,11 @@ async def list_agent_instances(current_user: dict = Depends(get_current_user)):
             """
         )
 
+    try:
+        spend_map = await get_agents_daily_spend_dollars([r["id"] for r in rows])
+    except Exception:
+        spend_map = {}
+
     res = []
     for r in rows:
         constraints = json.loads(r["constraint_overrides"]) if isinstance(r["constraint_overrides"], str) else (r["constraint_overrides"] or {})
@@ -74,7 +81,7 @@ async def list_agent_instances(current_user: dict = Depends(get_current_user)):
             if isinstance(amt, (int, float)) and amt > 0:
                 cap_today_dollars = amt / 100.0
 
-        spend_today_dollars = 0.0
+        spend_today_dollars = spend_map.get(r["id"], 0.0)
 
         status_val = r["status"] or "active"
         if fleet_halted and status_val != "revoked":
@@ -135,6 +142,13 @@ async def register_agent_instance(inst: AgentInstanceCreate, current_user: dict 
             raise HTTPException(status_code=400, detail=f"Agent class '{inst.class_id}' does not exist")
 
         await _validate_tool_overrides(conn, inst.class_id, inst.tool_overrides)
+        if inst.constraint_overrides:
+            validation_errors = await validate_class_config(inst.tool_overrides, inst.constraint_overrides)
+            if validation_errors:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"message": "Invalid constraint overrides", "errors": validation_errors},
+                )
 
         # Derive a stable id from the class slug + a short random suffix when the
         # client didn't supply one explicitly (instances have no display name).
@@ -142,19 +156,23 @@ async def register_agent_instance(inst: AgentInstanceCreate, current_user: dict 
 
         row = await conn.fetchrow(
             """
-            INSERT INTO agent_instances (id, class_id, status, constraint_overrides, cap_overrides, tool_overrides)
-            VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6)
+            INSERT INTO agent_instances (id, class_id, status, constraint_overrides, cap_overrides, tool_overrides, created_by)
+            VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7)
             ON CONFLICT (id) DO UPDATE SET
                 class_id = EXCLUDED.class_id,
                 status = EXCLUDED.status,
                 constraint_overrides = EXCLUDED.constraint_overrides,
                 cap_overrides = EXCLUDED.cap_overrides,
                 tool_overrides = EXCLUDED.tool_overrides,
+                -- Ownership never transfers on re-registration; a legacy
+                -- unowned instance is claimed by its first registrant.
+                created_by = COALESCE(agent_instances.created_by, EXCLUDED.created_by),
                 updated_at = NOW()
             RETURNING id, class_id, status, constraint_overrides, cap_overrides, tool_overrides, created_at, updated_at
             """,
             agent_id, inst.class_id, inst.status,
             json.dumps(inst.constraint_overrides), json.dumps(inst.cap_overrides), inst.tool_overrides,
+            current_user["id"],
         )
 
     await cache_agent_instance(agent_id)
@@ -175,7 +193,7 @@ async def register_agent_instance(inst: AgentInstanceCreate, current_user: dict 
 
 
 @router.get("/{agent_id}", response_model=AgentInstanceResponse)
-async def get_agent_instance(agent_id: str, current_user: dict = Depends(get_current_user)):
+async def get_agent_instance(agent_id: str, current_user: dict = Depends(require_permission("instances:read"))):
     pool = get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
@@ -212,12 +230,31 @@ async def update_agent_instance(agent_id: str, inst: AgentInstanceUpdate, curren
 
         class_id = inst.class_id if inst.class_id is not None else row["class_id"]
         status_val = inst.status if inst.status is not None else row["status"]
-        constraints = json.dumps(inst.constraint_overrides) if inst.constraint_overrides is not None else row["constraint_overrides"]
-        caps = json.dumps(inst.cap_overrides) if inst.cap_overrides is not None else row["cap_overrides"]
-        tools = inst.tool_overrides if inst.tool_overrides is not None else row["tool_overrides"]
+        constraints = (
+            json.dumps(inst.constraint_overrides or {})
+            if "constraint_overrides" in inst.model_fields_set
+            else row["constraint_overrides"]
+        )
+        caps = (
+            json.dumps(inst.cap_overrides or {})
+            if "cap_overrides" in inst.model_fields_set
+            else row["cap_overrides"]
+        )
+        tools = (
+            inst.tool_overrides
+            if "tool_overrides" in inst.model_fields_set
+            else row["tool_overrides"]
+        )
 
         if tools is not None:
             await _validate_tool_overrides(conn, class_id, tools)
+        if inst.constraint_overrides is not None:
+            validation_errors = await validate_class_config(tools, inst.constraint_overrides)
+            if validation_errors:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"message": "Invalid constraint overrides", "errors": validation_errors},
+                )
 
         updated = await conn.fetchrow(
             """
@@ -244,8 +281,12 @@ async def update_agent_instance(agent_id: str, inst: AgentInstanceUpdate, curren
 
 
 @router.get("/{agent_id}/spend")
-async def get_agent_spend(agent_id: str, current_user: dict = Depends(get_current_user)):
-    return {"agent_id": agent_id, "spend_counters": {"today": 0.0}}
+async def get_agent_spend(agent_id: str, current_user: dict = Depends(require_permission("instances:read"))):
+    try:
+        counters = await get_agent_spend_buckets(agent_id)
+    except Exception:
+        counters = {"hourly": 0.0, "today": 0.0, "monthly": 0.0}
+    return {"agent_id": agent_id, "spend_counters": counters}
 
 
 @router.post("/{agent_id}/revoke")
@@ -294,7 +335,7 @@ async def delete_agent_instance(agent_id: str, current_user: dict = Depends(requ
         if res == "DELETE 0":
             raise HTTPException(status_code=404, detail=f"Agent instance '{agent_id}' not found")
     redis = get_redis()
-    await redis.delete(f"agp:agent:{agent_id}")
+    await redis.delete(f"agp:inst:{agent_id}")
     await redis.delete(f"agp:kill:agent:{agent_id}")
     await publish_config_update("instance", agent_id)
     await log_system_action(current_user, "agent_deleted", agent_id)

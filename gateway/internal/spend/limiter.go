@@ -179,7 +179,15 @@ func (l *Limiter) GetCurrentSpend(ctx context.Context, key string) (float64, err
 var luaRollback = redis.NewScript(`
 local entries = cjson.decode(ARGV[1])
 for i, e in ipairs(entries) do
-    redis.call('INCRBYFLOAT', e.key, -e.amount)
+    local cur = tonumber(redis.call('GET', e.key))
+    if cur then
+        local next_val = cur - e.amount
+        if next_val <= 0 then
+            redis.call('DEL', e.key)
+        else
+            redis.call('INCRBYFLOAT', e.key, -e.amount)
+        end
+    end
 end
 return cjson.encode({rolled_back=#entries})
 `)

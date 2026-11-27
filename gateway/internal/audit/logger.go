@@ -6,12 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/agp/gateway/internal/db"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -50,8 +52,8 @@ type Logger struct {
 	batchSize  int
 	flushEvery time.Duration
 
-	mu       sync.Mutex
-	prevHash string
+	mu     sync.Mutex
+	closed bool
 
 	done chan struct{}
 }
@@ -67,12 +69,6 @@ func NewLogger(ctx context.Context, dbPool *pgxpool.Pool, logger *slog.Logger, b
 		done:       make(chan struct{}),
 	}
 
-	// Fetch last entry hash from audit_log (via sqlc-generated query).
-	lastHash, err := db.New(dbPool).GetLastAuditEntryHash(ctx)
-	if err == nil {
-		l.prevHash = lastHash
-	}
-
 	go l.flushLoop(ctx)
 
 	return l, nil
@@ -80,39 +76,36 @@ func NewLogger(ctx context.Context, dbPool *pgxpool.Pool, logger *slog.Logger, b
 
 // Log enqueues an audit entry for batch writing.
 //
-// Hash-chain integrity: the prevHash pointer is advanced ONLY if the entry is
-// successfully enqueued. If the channel is full, the entry is dropped and
-// prevHash is left unchanged, so the next written entry still chains to the
-// last *persisted* entry — a dropped entry never creates a gap in the chain.
-// (A drop is data loss under overload, but it must not also corrupt the chain.)
-//
-// If a flush later fails, the failed batch is re-anchored to the last
-// persisted hash and re-chained (see reanchorAndRechain), so a transient DB
-// error cannot fork the persisted chain either.
+// Hash-chain integrity: PrevHash and EntryHash are computed atomically inside
+// writeBatch under the DB transaction lock rather than at enqueue time. This
+// guarantees that dropped entries under channel saturation or transient DB
+// flush retries never break, fork, or desynchronize the cryptographic chain.
 func (l *Logger) Log(entry *Entry) {
 	entry.Timestamp = time.Now()
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	// Tentatively chain onto the current head.
-	entry.PrevHash = l.prevHash
-	entry.EntryHash = computeHash(l.prevHash, entry)
+	if l.closed {
+		l.logger.Warn("audit log closed, dropping entry", "agent_id", entry.AgentID, "action", entry.Action)
+		return
+	}
 
 	select {
 	case l.ch <- entry:
-		// Enqueued: commit the new head.
-		l.prevHash = entry.EntryHash
 	default:
-		// Channel full: drop WITHOUT advancing prevHash. entry is discarded and
-		// the chain remains unbroken for the next successfully-enqueued entry.
 		l.logger.Error("audit log channel full, dropping entry (chain preserved)", "agent_id", entry.AgentID, "action", entry.Action)
 	}
 }
 
 // Close drains remaining entries and waits for flush loop.
 func (l *Logger) Close(_ context.Context) error {
-	close(l.ch)
+	l.mu.Lock()
+	if !l.closed {
+		l.closed = true
+		close(l.ch)
+	}
+	l.mu.Unlock()
 	<-l.done
 	return nil
 }
@@ -136,13 +129,6 @@ func (l *Logger) flushLoop(ctx context.Context) {
 		}
 		if err := l.writeBatch(writeCtx, batch); err != nil {
 			l.logger.Error("failed to flush audit batch", "reason", reason, "error", err)
-			// The in-memory chain head has already advanced past these entries
-			// (Log() commits it at enqueue time). Dropping the batch would fork
-			// the persisted chain: the next written entry would chain to a hash
-			// that was never persisted. Re-anchor the head to the last hash
-			// actually persisted and re-chain the failed entries onto it, then
-			// keep them for retry — no gap, no fork.
-			l.reanchorAndRechain(batch)
 			return // keep batch for retry on the next flush trigger
 		}
 		batch = batch[:0]
@@ -162,49 +148,31 @@ func (l *Logger) flushLoop(ctx context.Context) {
 		case <-ticker.C:
 			flush("timer")
 		case <-ctx.Done():
-			flush("shutdown")
-			return
+			for {
+				select {
+				case entry, ok := <-l.ch:
+					if !ok {
+						flush("channel_closed")
+						return
+					}
+					batch = append(batch, entry)
+					if len(batch) >= l.batchSize {
+						flush("shutdown_drain")
+					}
+				default:
+					flush("shutdown")
+					return
+				}
+			}
 		}
 	}
 }
 
-// reanchorAndRechain repairs the in-memory chain head after a batch flush
-// failure. The head is reset to the last hash actually persisted in Postgres
-// (falling back to the first failed entry's prevHash if the DB lookup fails),
-// and every failed entry is re-chained onto that anchor so a later successful
-// flush writes a continuous, unbroken chain.
-func (l *Logger) reanchorAndRechain(entries []*Entry) {
-	if len(entries) == 0 {
-		return
-	}
-
-	anchor := entries[0].PrevHash // last hash known to be persisted before this batch
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if lastHash, err := db.New(l.db).GetLastAuditEntryHash(ctx); err == nil && lastHash != "" {
-		anchor = lastHash
-	}
-
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	prev := anchor
-	for _, e := range entries {
-		e.PrevHash = prev
-		e.EntryHash = computeHash(prev, e)
-		prev = e.EntryHash
-	}
-	// Any entries enqueued after the failed batch chained onto the old head;
-	// they will be re-chained the same way if their own flush fails. The head
-	// must reflect the re-chained batch so subsequent enqueues build on it.
-	l.prevHash = prev
-
-	l.logger.Warn("re-anchored audit chain after flush failure", "entries", len(entries), "new_head", prev[:16])
-}
-
 func (l *Logger) writeBatch(ctx context.Context, entries []*Entry) error {
-	// Insert the batch via the sqlc-generated query inside a single transaction,
-	// preserving the all-or-nothing semantics the previous pgx.Batch provided.
+	// Insert the batch via the sqlc-generated query inside a single transaction.
+	// PrevHash and EntryHash are computed atomically inside this transaction
+	// starting from the database's actual latest entry_hash, guaranteeing atomicity
+	// and an unbroken chain without risk of forking across retries.
 	tx, err := l.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("beginning audit batch tx: %w", err)
@@ -212,7 +180,22 @@ func (l *Logger) writeBatch(ctx context.Context, entries []*Entry) error {
 	defer tx.Rollback(ctx)
 
 	q := db.New(tx)
+
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(7474002)"); err != nil {
+		return fmt.Errorf("acquiring audit chain lock: %w", err)
+	}
+
+	lastHash, err := q.GetLastAuditEntryHash(ctx)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("fetching last audit entry hash: %w", err)
+	}
+	prev := lastHash
+
 	for i, e := range entries {
+		e.PrevHash = prev
+		e.EntryHash = computeHash(prev, e)
+		prev = e.EntryHash
+
 		paramsJSON, _ := json.Marshal(e.Params)
 		var responseJSON json.RawMessage
 		if e.ResponseData != nil {
@@ -259,10 +242,13 @@ type hashContent struct {
 	AgentID              string    `json:"agent_id"`
 	AgentClassID         string    `json:"agent_class_id"`
 	Action               string    `json:"action"`
+	BankConnectionID     string    `json:"bank_connection_id"`
 	Params               any       `json:"params"`
 	ResponseData         any       `json:"response_data"`
 	Decision             string    `json:"decision"`
 	DenyStage            string    `json:"deny_stage"`
+	DenyRule             string    `json:"deny_rule"`
+	DenyRef              string    `json:"deny_ref"`
 	GovernanceOverheadMs float64   `json:"governance_overhead_ms"`
 	Reason               string    `json:"reason"`
 }
@@ -273,10 +259,13 @@ func computeHash(prevHash string, entry *Entry) string {
 		AgentID:              entry.AgentID,
 		AgentClassID:         entry.AgentClassID,
 		Action:               entry.Action,
+		BankConnectionID:     entry.BankConnectionID,
 		Params:               entry.Params,
 		ResponseData:         entry.ResponseData,
 		Decision:             entry.Decision,
 		DenyStage:            entry.DenyStage,
+		DenyRule:             entry.DenyRule,
+		DenyRef:              entry.DenyRef,
 		GovernanceOverheadMs: entry.GovernanceOverheadMs,
 		Reason:               entry.Reason,
 	}

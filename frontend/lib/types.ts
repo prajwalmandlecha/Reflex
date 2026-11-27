@@ -8,6 +8,8 @@ export type AgentClass = {
   defaultConstraints: Record<string, unknown>;
   defaultAllowedTools?: string[];
   defaultConstraintsDict?: Record<string, unknown>;
+  default_rules?: VisualRule[];
+  defaultRules?: VisualRule[];
   instanceCount: number;
   status?: string;
   created_at?: string;
@@ -40,6 +42,7 @@ export type AgentInstance = {
   degraded?: boolean;
   unreachableTools?: string[];
   unreachable_tools?: string[];
+  jwt_token?: string;
 };
 
 export type BankConnection = {
@@ -72,6 +75,7 @@ export type BankTool = {
   path?: string;
   description: string;
   exposed: boolean;
+  sensitive_response?: boolean;
   // Param-level redaction: keys scrubbed from logged/streamed request params
   // and response bodies (audit + live events only — never the bank call).
   redact_request_keys?: string[];
@@ -141,6 +145,8 @@ export type Policy = {
 };
 
 export type VisualRule = {
+  name?: string;
+  label?: string;
   action: string;
   effect?: "allow" | "deny";
   conditions: RuleCondition[];

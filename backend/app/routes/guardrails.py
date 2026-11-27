@@ -6,17 +6,14 @@ import json
 import logging
 from typing import Any
 
-import datetime
 import yaml
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from app.auth import get_current_user, require_permission
+from app.auth import ensure_global_scope_allowed, require_permission
 from app.database import get_pool
 from app.models.guardrail import (
     GuardrailDiffResponse,
     GuardrailImportRequest,
-    GuardrailManifest,
-    GuardrailRestoreRequest,
     GuardrailValidateRequest,
     GuardrailValidateResponse,
     GuardrailVersionResponse,
@@ -48,7 +45,7 @@ def _normalize_target(target_id: str | None) -> str | None:
 
 
 @router.get("/schema.json")
-async def get_guardrail_json_schema(_user: dict = Depends(get_current_user)):
+async def get_guardrail_json_schema(_user: dict = Depends(require_permission("policies:read"))):
     """Dynamically serve a JSON Schema Draft-07 for Guardrail manifests with live MCP tool names,
     parameters, and ceiling definitions for VS Code, JetBrains, and Monaco autocompletion."""
     pool = get_pool()
@@ -77,7 +74,7 @@ async def get_guardrail_json_schema(_user: dict = Depends(get_current_user)):
 @router.post("/validate", response_model=GuardrailValidateResponse)
 async def validate_guardrail_manifest(
     payload: GuardrailValidateRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_permission("policies:update")),
 ):
     """Validate a guardrail manifest syntax and compile rules to Rego without applying it."""
     try:
@@ -114,6 +111,8 @@ async def import_guardrail_manifest(
         if isinstance(doc, dict) and "classes" in doc and "defaults" in doc:
             operator = current_user.get("email") or payload.changed_by or "operator"
             summary = payload.change_summary or "Imported fleet policy document"
+            # A fleet document carries the global baseline.
+            ensure_global_scope_allowed(current_user, "global")
             applied = await import_fleet_document(doc, operator, summary)
             return {"ok": True, "applied": applied, "summary": summary}
         manifest = parse_manifest(raw)
@@ -124,6 +123,8 @@ async def import_guardrail_manifest(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Failed to parse manifest: {e}",
         )
+
+    ensure_global_scope_allowed(current_user, manifest.metadata.scope)
 
     operator = current_user.get("email") or payload.changed_by or "operator"
     summary = payload.change_summary or f"Imported guardrail manifest ({manifest.metadata.name})"
@@ -148,7 +149,7 @@ async def import_guardrail_manifest(
 @router.get("/export/fleet", response_model=None)
 async def export_fleet_policy(
     format: str = Query(default="yaml", regex="^(yaml|json)$"),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_permission("policies:read")),
 ):
     """The ENTIRE fleet policy as one document: global baseline + every class."""
     try:
@@ -173,9 +174,11 @@ async def export_guardrail(
     scope: str,
     target_id: str | None = None,
     format: str = Query(default="yaml", regex="^(yaml|json)$"),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_permission("policies:read")),
 ):
     """Export the current live configuration for scope/target_id as YAML or JSON."""
+    if target_id is None and ":" in scope:
+        scope, target_id = scope.split(":", 1)
     norm_target = _normalize_target(target_id)
     if scope == "class" and not norm_target:
         raise HTTPException(
@@ -211,9 +214,11 @@ async def export_guardrail(
 async def get_guardrail_versions(
     scope: str,
     target_id: str | None = None,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_permission("policies:read")),
 ):
     """List historical version snapshots for a given scope and target_id."""
+    if target_id is None and ":" in scope:
+        scope, target_id = scope.split(":", 1)
     norm_target = _normalize_target(target_id)
     try:
         return await list_versions(scope, norm_target)
@@ -229,7 +234,7 @@ async def get_guardrail_versions(
 @router.get("/version/{version_id}", response_model=GuardrailVersionResponse)
 async def get_guardrail_version_detail(
     version_id: int,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_permission("policies:read")),
 ):
     """Get full details of a specific version snapshot."""
     try:
@@ -248,7 +253,7 @@ async def get_guardrail_version_detail(
 async def diff_guardrail_versions(
     version_id_a: int,
     version_id_b: int,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_permission("policies:read")),
 ):
     """Diff two specific versions and return structured changes."""
     try:
@@ -271,6 +276,14 @@ async def restore_guardrail_version(
     current_user: dict = Depends(require_permission("policies:update")),
 ):
     """Restore configuration from an older version, creating a new snapshot."""
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        version_scope = await conn.fetchval(
+            "SELECT scope FROM guardrail_versions WHERE id = $1", version_id
+        )
+    if version_scope is not None:
+        ensure_global_scope_allowed(current_user, version_scope)
+
     operator = current_user.get("email") or "operator"
     try:
         return await restore_version(version_id, changed_by=operator)

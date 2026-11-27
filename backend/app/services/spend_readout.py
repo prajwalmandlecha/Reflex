@@ -61,6 +61,47 @@ def _parse_tail_key(parts: list[str], prefix_len: int) -> tuple[str, str, str] |
     return owner, tool, param
 
 
+def _hourly_bucket() -> str:
+    return datetime.now(timezone.utc).strftime(_HOURLY_BUCKET_FMT)
+
+
+def _monthly_bucket() -> str:
+    return datetime.now(timezone.utc).strftime(_MONTHLY_BUCKET_FMT)
+
+
+async def get_agents_daily_spend_dollars(agent_ids: list[str] | None = None) -> dict[str, float]:
+    """Return today's spend in dollars per agent_id from gateway Redis counters."""
+    rdb = get_redis()
+    today = _today_bucket()
+    paramcaps = await _scan_cents(rdb, f"paramcap:*:{today}")
+    totals_cents: dict[str, float] = {}
+    allowed_set = set(agent_ids) if agent_ids is not None else None
+    for key, cents in paramcaps.items():
+        parsed = _parse_tail_key(key.split(":"), prefix_len=1)
+        if parsed is None:
+            continue
+        agent_id, _tool, _param = parsed
+        if allowed_set is not None and agent_id not in allowed_set:
+            continue
+        totals_cents[agent_id] = totals_cents.get(agent_id, 0.0) + cents
+    return {aid: round(cents / 100.0, 2) for aid, cents in totals_cents.items()}
+
+
+async def get_agent_spend_buckets(agent_id: str) -> dict[str, float]:
+    """Return live hourly, today (daily), and monthly spend in dollars for one agent."""
+    rdb = get_redis()
+    buckets = {
+        "hourly": _hourly_bucket(),
+        "today": _today_bucket(),
+        "monthly": _monthly_bucket(),
+    }
+    out: dict[str, float] = {}
+    for label, bucket in buckets.items():
+        counters = await _scan_cents(rdb, f"paramcap:{agent_id}:*:{bucket}")
+        out[label] = round(sum(counters.values()) / 100.0, 2)
+    return out
+
+
 async def _scan_cents(rdb, pattern: str) -> dict[str, float]:
     """SCAN a counter pattern and return {key: cents} for live (non-expired) keys."""
     out: dict[str, float] = {}
@@ -131,7 +172,7 @@ async def build_spend_summary(pool) -> dict:
 
     fleet_scoped: dict[tuple[str, str], float] = {}
     for key, cents in fleet_shared.items():
-        parsed = _parse_tail_key(key.split(":"), prefix_len=2)
+        parsed = _parse_tail_key(key.split(":"), prefix_len=1)
         if parsed is None:
             continue
         _fleet, tool, param = parsed

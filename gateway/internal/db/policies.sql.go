@@ -14,7 +14,7 @@ import (
 const getActivePolicyFingerprint = `-- name: GetActivePolicyFingerprint :one
 SELECT
     COUNT(*)::bigint AS policy_count,
-    COALESCE(MAX(version), 0)::bigint AS max_version
+    (COALESCE(SUM(version), 0) + COALESCE(SUM((EXTRACT(EPOCH FROM updated_at)::bigint) % 1000000000), 0))::bigint AS max_version
 FROM
     policies
 WHERE
