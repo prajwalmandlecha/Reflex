@@ -206,7 +206,7 @@ import rego.v1
 default allow := false
 default deny := false
 
-# Rule 1: Explicit Per-Agent Allowed Tools Whitelist (ABAC)
+# Rule 1: Explicit Per-Agent Allowed Tools Whitelist (Profile / ABAC)
 allow if {
 	count(input.allowed_tools) > 0
 	input.action in input.allowed_tools
@@ -217,21 +217,35 @@ reason := sprintf("action ''%s'' allowed by agent profile whitelist", [input.act
 	count(input.allowed_tools) > 0
 	input.action in input.allowed_tools
 	not deny
+	not (object.get(input, "resource", "") in {"prompt", "resource"})
 }
 
 reason := sprintf("action ''%s'' is not permitted by agent profile whitelist", [input.action]) if {
 	count(input.allowed_tools) > 0
 	not (input.action in input.allowed_tools)
-}
-
-# Catch-all deny reason
-reason := sprintf("agent kind ''%s'' is not allowed to perform action ''%s''", [input.agent_kind, input.action]) if {
-	count(input.allowed_tools) == 0
-	not allow
+	not (object.get(input, "resource", "") in {"prompt", "resource"})
 	not deny
 }
 
-# Execution Time Window (business hours)
+reason := sprintf("action ''%s'' is not permitted (no allowed tools configured in agent profile)", [input.action]) if {
+	count(input.allowed_tools) == 0
+	not (object.get(input, "resource", "") in {"prompt", "resource"})
+	not deny
+}
+
+# Rule 1b: Prompts & Resources are governed by their own exposed flag, not the
+# tool whitelist.
+allow if {
+	input.resource in {"prompt", "resource"}
+	not deny
+}
+
+reason := sprintf("prompt/resource ''%s'' allowed (exposed flag governs read access)", [input.action]) if {
+	input.resource in {"prompt", "resource"}
+	not deny
+}
+
+# Rule 7: Execution Time Window (business hours) — enforced in Rego.
 deny if {
 	tw := input.constraints.time_window
 	tw.start != ""
@@ -239,45 +253,57 @@ deny if {
 	not within_window(tw.start, tw.end)
 }
 
-reason := sprintf("action ''%s'' is restricted outside business hours (%s to %s UTC)", [input.action, input.constraints.time_window.start, input.constraints.time_window.end]) if {
+deny_reason contains sprintf("action ''%s'' is restricted outside business hours (%s to %s UTC)", [input.action, input.constraints.time_window.start, input.constraints.time_window.end]) if {
 	tw := input.constraints.time_window
 	tw.start != ""
 	tw.end != ""
 	not within_window(tw.start, tw.end)
 }
 
-# Rule 8: Per-parameter per-call ceilings (stateless max)
+# Rule 8: Per-parameter per-call ceilings (stateless max) — enforced in Rego.
 deny if {
 	some param_name, param_cfg in object.get(input.constraints, "params", {})
 	max_val := object.get(param_cfg, "max", 0)
 	max_val > 0
 	pv := object.get(object.get(input, "params", {}), param_name, object.get(object.get(input, "arguments", {}), param_name, null))
 	pv != null
-	to_number(pv) > max_val
+	abs(to_number(pv)) > max_val
 }
 
-reason := sprintf("action ''%s'' denied: parameter ''%s'' value %v exceeds per-call cap %v", [input.action, param_name, pv, max_val]) if {
+deny_reason contains sprintf("action ''%s'' denied: parameter ''%s'' value %v exceeds per-call cap %v", [input.action, param_name, pv, max_val]) if {
 	some param_name, param_cfg in object.get(input.constraints, "params", {})
 	max_val := object.get(param_cfg, "max", 0)
 	max_val > 0
 	pv := object.get(object.get(input, "params", {}), param_name, object.get(object.get(input, "arguments", {}), param_name, null))
 	pv != null
-	to_number(pv) > max_val
+	abs(to_number(pv)) > max_val
+}
+
+# Aggregated reason when denied: format from deny_reason set so multiple
+# simultaneous rule violations never trigger eval_conflict_error.
+reason := concat("; ", sort(deny_reason)) if {
+	deny
+	count(deny_reason) > 0
+}
+
+reason := "denied by policy" if {
+	deny
+	count(deny_reason) == 0
 }
 
 within_window(start, end) if {
-	start <= end
+	start_minutes(start) <= start_minutes(end)
 	now_minutes >= start_minutes(start)
 	now_minutes <= start_minutes(end)
 }
 
 within_window(start, end) if {
-	start > end
+	start_minutes(start) > start_minutes(end)
 	now_minutes >= start_minutes(start)
 }
 
 within_window(start, end) if {
-	start > end
+	start_minutes(start) > start_minutes(end)
 	now_minutes <= start_minutes(end)
 }
 

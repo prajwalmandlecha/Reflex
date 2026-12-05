@@ -322,17 +322,31 @@ reason := sprintf("action ''%s'' allowed by agent profile whitelist", [input.act
 	count(input.allowed_tools) > 0
 	input.action in input.allowed_tools
 	not deny
+	not (object.get(input, "resource", "") in {"prompt", "resource"})
 }
 
 reason := sprintf("action ''%s'' is not permitted by agent profile whitelist", [input.action]) if {
 	count(input.allowed_tools) > 0
 	not (input.action in input.allowed_tools)
+	not (object.get(input, "resource", "") in {"prompt", "resource"})
+	not deny
 }
 
-# Catch-all deny reason
-reason := sprintf("agent kind ''%s'' is not allowed to perform action ''%s''", [input.agent_kind, input.action]) if {
+reason := sprintf("action ''%s'' is not permitted (no allowed tools configured in agent profile)", [input.action]) if {
 	count(input.allowed_tools) == 0
-	not allow
+	not (object.get(input, "resource", "") in {"prompt", "resource"})
+	not deny
+}
+
+# Rule 1b: Prompts & Resources are governed by their own `exposed` flag, not the
+# tool whitelist.
+allow if {
+	input.resource in {"prompt", "resource"}
+	not deny
+}
+
+reason := sprintf("prompt/resource ''%s'' allowed (exposed flag governs read access)", [input.action]) if {
+	input.resource in {"prompt", "resource"}
 	not deny
 }
 
@@ -376,6 +390,11 @@ deny_reason contains sprintf("action ''%s'' denied: parameter ''%s'' value %v ex
 reason := concat("; ", sort(deny_reason)) if {
 	deny
 	count(deny_reason) > 0
+}
+
+reason := "denied by policy" if {
+	deny
+	count(deny_reason) == 0
 }
 
 within_window(start, end) if {

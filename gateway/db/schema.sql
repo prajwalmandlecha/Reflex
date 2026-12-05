@@ -1,5 +1,23 @@
 -- +goose Up
 -- Full schema for Agent Governance Platform (AGP)
+-- Synced with db/migrations/001_initial_schema.sql, 002_rbac_and_users.sql, and 003_fleet_and_caps.sql
+
+-- ============================================================
+-- Config Version (PRD §7: config_version)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS
+    config_version (
+        id INT PRIMARY KEY DEFAULT 1,
+        version BIGINT NOT NULL DEFAULT 1,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+INSERT INTO
+    config_version (id, version)
+VALUES
+    (1, 1) ON CONFLICT
+DO NOTHING;
+
 -- ============================================================
 -- Agent Classes (PRD §7: agent_class)
 -- ============================================================
@@ -8,32 +26,79 @@ CREATE TABLE IF NOT EXISTS
         id VARCHAR(64) PRIMARY KEY,
         name VARCHAR(128) NOT NULL,
         description TEXT DEFAULT '',
-        -- Default tools this class is allowed to call
         default_allowed_tools TEXT[] DEFAULT '{}',
-        -- Per-tool constraints as JSONB, e.g.:
-        -- {
-        --   "transfer_money": {
-        --     "max_amount": 1000.00,
-        --     "max_daily_count": 10,
-        --     "allowed_currencies": ["USD","EUR"],
-        --     "time_window": {"start":"09:00","end":"17:00","tz":"UTC"}
-        --   },
-        --   "get_balance": {
-        --     "rate_limit": {"max_calls": 100, "window_seconds": 3600}
-        --   }
-        -- }
         default_constraints JSONB DEFAULT '{}',
-        -- Spend caps with windows, e.g.:
-        -- {
-        --   "hourly":  {"amount_cents": 500000, "count": 50},
-        --   "daily":   {"amount_cents": 5000000, "count": 500},
-        --   "per_transaction": {"max_amount_cents": 100000}
-        -- }
         default_caps JSONB DEFAULT '{}',
+        default_rules JSONB DEFAULT '[]',
         status VARCHAR(32) DEFAULT 'active',
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
     );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_classes_name ON agent_classes (name);
+
+-- ============================================================
+-- Users Table (RBAC)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS
+    users (
+        id VARCHAR(64) PRIMARY KEY,
+        email VARCHAR(255) NOT NULL UNIQUE,
+        full_name VARCHAR(128) NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        role VARCHAR(32) NOT NULL DEFAULT 'auditor', -- admin, operator, auditor
+        status VARCHAR(32) NOT NULL DEFAULT 'active', -- active, suspended
+        must_change_password BOOLEAN DEFAULT false,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        last_login_at TIMESTAMPTZ
+    );
+
+CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);
+
+CREATE INDEX IF NOT EXISTS idx_users_role ON users (role);
+
+CREATE INDEX IF NOT EXISTS idx_users_status ON users (status);
+
+-- ============================================================
+-- User Sessions Table (active session tracking & instant revocation)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS
+    user_sessions (
+        id VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(64) NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        token_jti VARCHAR(64) NOT NULL UNIQUE,
+        ip_address VARCHAR(45) DEFAULT '',
+        user_agent TEXT DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        expires_at TIMESTAMPTZ NOT NULL,
+        revoked BOOLEAN DEFAULT false
+    );
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions (user_id);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_jti ON user_sessions (token_jti);
+
+-- ============================================================
+-- User Administrative Audit Log
+-- ============================================================
+CREATE TABLE IF NOT EXISTS
+    user_audit_log (
+        id BIGSERIAL PRIMARY KEY,
+        actor_id VARCHAR(64) NOT NULL,
+        actor_email VARCHAR(255) NOT NULL,
+        action VARCHAR(64) NOT NULL,
+        target_user_id VARCHAR(64) DEFAULT '',
+        target_email VARCHAR(255) DEFAULT '',
+        details JSONB DEFAULT '{}',
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        prev_hash VARCHAR(64) DEFAULT '',
+        entry_hash VARCHAR(64) DEFAULT ''
+    );
+
+CREATE INDEX IF NOT EXISTS idx_user_audit_actor ON user_audit_log (actor_id);
+
+CREATE INDEX IF NOT EXISTS idx_user_audit_action ON user_audit_log (action);
 
 -- ============================================================
 -- Agent Instances (PRD §7: agent_instance)
@@ -43,12 +108,10 @@ CREATE TABLE IF NOT EXISTS
         id VARCHAR(64) PRIMARY KEY,
         class_id VARCHAR(64) NOT NULL REFERENCES agent_classes (id) ON DELETE CASCADE,
         status VARCHAR(32) DEFAULT 'active', -- active / revoked
-        -- Override constraints (tighten only; merged with class defaults at read time)
         constraint_overrides JSONB DEFAULT '{}',
-        -- Override caps (tighten only; merged with class defaults at read time)
         cap_overrides JSONB DEFAULT '{}',
-        -- Override allowed tools (must be subset of class defaults; NULL = inherit)
         tool_overrides TEXT[] DEFAULT NULL,
+        created_by VARCHAR(64) REFERENCES users (id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
     );
@@ -61,12 +124,13 @@ CREATE TABLE IF NOT EXISTS
         id VARCHAR(64) PRIMARY KEY,
         name VARCHAR(128) NOT NULL,
         source_type VARCHAR(32) NOT NULL, -- 'native_mcp', 'openapi', 'manual'
-        mcp_url TEXT, -- for native MCP connections
-        base_url TEXT, -- for OpenAPI-derived connections
-        openapi_spec TEXT, -- raw OpenAPI spec (stored for re-parsing)
-        credential_type VARCHAR(32), -- 'api_key','bearer','basic','oauth2_cc'
-        encrypted_creds TEXT, -- Fernet-encrypted credential blob
-        status VARCHAR(32) DEFAULT 'connected', -- connected / error / pending
+        mcp_url TEXT,
+        base_url TEXT,
+        openapi_spec TEXT,
+        credential_type VARCHAR(32),
+        encrypted_creds TEXT,
+        status VARCHAR(32) DEFAULT 'pending', -- connected / error / pending
+        sensitive_response BOOLEAN DEFAULT false,
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
     );
@@ -81,8 +145,11 @@ CREATE TABLE IF NOT EXISTS
         name VARCHAR(128) NOT NULL,
         description TEXT DEFAULT '',
         input_schema JSONB DEFAULT '{}',
-        underlying_ops JSONB DEFAULT '[]', -- e.g. [{"method":"POST","path":"/v1/transfer"}]
+        underlying_ops JSONB DEFAULT '[]',
         exposed BOOLEAN DEFAULT true,
+        sensitive_response BOOLEAN DEFAULT false,
+        redact_request_keys JSONB DEFAULT '[]',
+        redact_response_keys JSONB DEFAULT '[]',
         created_at TIMESTAMPTZ DEFAULT NOW()
     );
 
@@ -123,11 +190,12 @@ CREATE TABLE IF NOT EXISTS
         id SERIAL PRIMARY KEY,
         name VARCHAR(128) NOT NULL,
         scope VARCHAR(32) NOT NULL DEFAULT 'global', -- global / class / instance
-        target_id VARCHAR(64), -- class_id or instance_id (NULL for global)
+        target_id VARCHAR(64),
         type VARCHAR(32) NOT NULL DEFAULT 'rego', -- rego / visual
         version INT NOT NULL DEFAULT 1,
         rego_source TEXT,
         visual_rules JSONB DEFAULT '[]',
+        groups JSONB DEFAULT '{}',
         status VARCHAR(32) DEFAULT 'draft', -- draft / active / archived
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
@@ -150,22 +218,6 @@ CREATE TABLE IF NOT EXISTS
     );
 
 -- ============================================================
--- Config Version (PRD §7: config_version)
--- ============================================================
-CREATE TABLE IF NOT EXISTS
-    config_version (
-        id INT PRIMARY KEY DEFAULT 1,
-        version BIGINT NOT NULL DEFAULT 1,
-        updated_at TIMESTAMPTZ DEFAULT NOW()
-    );
-
-INSERT INTO
-    config_version (id, version)
-VALUES
-    (1, 1) ON CONFLICT
-DO NOTHING;
-
--- ============================================================
 -- Audit Log — enhanced with per-stage latency breakdown
 -- ============================================================
 CREATE TABLE IF NOT EXISTS
@@ -180,10 +232,9 @@ CREATE TABLE IF NOT EXISTS
         response_data JSONB DEFAULT NULL,
         decision VARCHAR(16) NOT NULL, -- allow / deny
         deny_stage VARCHAR(32) DEFAULT '', -- killswitch / constraint / policy / spend
-        deny_rule VARCHAR(64) DEFAULT '',  -- structured deny contract: rule within the stage
-        deny_ref VARCHAR(256) DEFAULT '',  -- structured deny contract: entity the rule attaches to
+        deny_rule VARCHAR(64) DEFAULT '',
+        deny_ref VARCHAR(256) DEFAULT '',
         reason TEXT DEFAULT '',
-        -- Per-stage latency breakdown (all in milliseconds)
         total_latency_ms DOUBLE PRECISION DEFAULT 0,
         killswitch_latency_ms DOUBLE PRECISION DEFAULT 0,
         policy_latency_ms DOUBLE PRECISION DEFAULT 0,
@@ -191,7 +242,6 @@ CREATE TABLE IF NOT EXISTS
         constraint_latency_ms DOUBLE PRECISION DEFAULT 0,
         downstream_latency_ms DOUBLE PRECISION DEFAULT 0,
         governance_overhead_ms DOUBLE PRECISION DEFAULT 0,
-        -- Hash chain for tamper detection
         prev_hash VARCHAR(64) DEFAULT '',
         entry_hash VARCHAR(64) NOT NULL
     );
@@ -213,9 +263,62 @@ CREATE TABLE IF NOT EXISTS
     stop_events (
         id SERIAL PRIMARY KEY,
         scope VARCHAR(32) NOT NULL, -- fleet / class / instance
-        target_id VARCHAR(64), -- class_id or agent_id (NULL for fleet)
+        target_id VARCHAR(64),
         action VARCHAR(16) NOT NULL, -- stop / resume
         triggered_by VARCHAR(128) DEFAULT 'operator',
         reason TEXT DEFAULT '',
         created_at TIMESTAMPTZ DEFAULT NOW()
     );
+
+-- ============================================================
+-- Fleet Caps (platform-wide spend ceilings and rate limits)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS
+    fleet_caps (
+        id INT PRIMARY KEY DEFAULT 1,
+        caps JSONB DEFAULT '{}',
+        rate_limits JSONB DEFAULT '{}',
+        fleet_rules JSONB DEFAULT '[]',
+        updated_by VARCHAR(128) DEFAULT 'admin',
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+INSERT INTO
+    fleet_caps (id, caps, rate_limits)
+VALUES
+    (1, '{}', '{}') ON CONFLICT (id)
+DO NOTHING;
+
+-- ============================================================
+-- Redaction Keys (audit and stream key redaction registry)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS
+    redaction_keys (
+        id INT PRIMARY KEY DEFAULT 1,
+        keys JSONB DEFAULT '[]',
+        updated_by VARCHAR(128) DEFAULT 'admin',
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+INSERT INTO
+    redaction_keys (id, keys)
+VALUES
+    (1, '[]') ON CONFLICT (id)
+DO NOTHING;
+
+-- ============================================================
+-- Guardrail Versions (immutable audit trail of manifest revisions)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS
+    guardrail_versions (
+        id BIGSERIAL PRIMARY KEY,
+        scope VARCHAR(32) NOT NULL,
+        target_id VARCHAR(64),
+        version INT NOT NULL DEFAULT 1,
+        manifest JSONB NOT NULL,
+        changed_by VARCHAR(128) DEFAULT 'operator',
+        change_summary TEXT DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+CREATE INDEX IF NOT EXISTS idx_guardrail_versions_scope_target ON guardrail_versions (scope, COALESCE(target_id, '__global__'), version DESC);
