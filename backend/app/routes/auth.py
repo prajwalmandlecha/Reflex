@@ -108,7 +108,12 @@ async def logout(request: Request, current_user: dict = Depends(get_current_user
         try:
             import jwt
             from app.config import settings
-            payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
+            payload = jwt.decode(
+                token,
+                settings.jwt_secret,
+                algorithms=["HS256"],
+                issuer=settings.jwt_issuer,
+            )
             jti = payload.get("jti")
             if jti:
                 pool = get_pool()

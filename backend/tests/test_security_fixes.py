@@ -274,3 +274,95 @@ async def test_websocket_rbac_closes_unauthorized_or_unknown_role():
     with patch("app.routes.websockets.validate_ws_token_session", AsyncMock(return_value={"id": "u1", "role": "guest"})):
         assert await ws_routes._authenticated_connect(ws2, "activity") is None
     ws2.close.assert_awaited_once_with(code=4403, reason="Forbidden")
+
+
+@pytest.mark.asyncio
+async def test_seeded_default_rego_policy_in_database_matches_prompt_resource_rules():
+    import inspect
+    from app.database import init_db_schema
+    from app.services.policy_engine import validate_rego
+
+    src = inspect.getsource(init_db_schema)
+    start_marker = "('default', 'global', NULL, 'rego', 1, '\n"
+    end_marker = "\n', 'active')"
+    assert start_marker in src and end_marker in src
+    rego_sql = src.split(start_marker, 1)[1].split(end_marker, 1)[0]
+    rego_source = rego_sql.replace("''", "'")
+
+    assert 'input.resource in {"prompt", "resource"}' in rego_source
+    assert 'not (object.get(input, "resource", "") in {"prompt", "resource"})' in rego_source
+    assert 'reason := "denied by policy" if {' in rego_source
+    assert 'deny_reason contains' in rego_source
+
+    valid, errs = await validate_rego(rego_source)
+    assert valid is True, errs
+
+
+def test_startup_fernet_key_and_cors_validation(monkeypatch):
+    from types import SimpleNamespace
+    from cryptography.fernet import Fernet
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agp_env", "dev")
+    monkeypatch.setattr(settings, "cors_origins", " http://localhost:3000 , https://app.example.com ")
+    import app.main as main_mod
+
+    cors_mw = next(m for m in main_mod.app.user_middleware if "CORSMiddleware" in str(m.cls))
+    assert cors_mw.kwargs["allow_origins"] == ["http://localhost:3000", "https://app.example.com"]
+
+    valid_key = Fernet.generate_key().decode()
+
+    # Prod: missing fernet_key -> SystemExit(1)
+    with pytest.raises(SystemExit) as exc:
+        main_mod.validate_startup_settings(
+            SimpleNamespace(agp_env="prod", jwt_secret="strong-secret", internal_api_token="tok", fernet_key="")
+        )
+    assert exc.value.code == 1
+
+    # Prod: invalid fernet_key -> SystemExit(1)
+    with pytest.raises(SystemExit) as exc:
+        main_mod.validate_startup_settings(
+            SimpleNamespace(agp_env="prod", jwt_secret="strong-secret", internal_api_token="tok", fernet_key="not-a-key")
+        )
+    assert exc.value.code == 1
+
+    # Dev: missing fernet_key allowed, invalid fernet_key rejected
+    main_mod.validate_startup_settings(
+        SimpleNamespace(agp_env="dev", jwt_secret="dev-secret-2026", internal_api_token="", fernet_key="")
+    )
+    with pytest.raises(SystemExit) as exc:
+        main_mod.validate_startup_settings(
+            SimpleNamespace(agp_env="dev", jwt_secret="dev-secret-2026", internal_api_token="", fernet_key="bad")
+        )
+    assert exc.value.code == 1
+
+    # Prod: valid secrets pass
+    main_mod.validate_startup_settings(
+        SimpleNamespace(agp_env="prod", jwt_secret="strong-secret", internal_api_token="tok", fernet_key=valid_key)
+    )
+
+
+@pytest.mark.asyncio
+async def test_jwt_decode_verifies_issuer_and_close_redis_uses_aclose():
+    import jwt as pyjwt
+    from fastapi.security import HTTPAuthorizationCredentials
+    from app import auth as auth_mod
+    from app import redis_client as redis_mod
+    from app.config import settings
+
+    wrong_iss_token = pyjwt.encode(
+        {"iss": "other-issuer", "sub": "u1", "type": "user_session"},
+        settings.jwt_secret,
+        algorithm="HS256",
+    )
+    with pytest.raises(HTTPException) as exc:
+        await auth_mod.get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=wrong_iss_token))
+    assert exc.value.status_code == 401
+
+    assert await auth_mod.validate_ws_token_session(wrong_iss_token) is None
+
+    mock_redis = AsyncMock()
+    redis_mod.redis_client = mock_redis
+    await redis_mod.close_redis()
+    mock_redis.aclose.assert_awaited_once()
+    assert redis_mod.redis_client is None

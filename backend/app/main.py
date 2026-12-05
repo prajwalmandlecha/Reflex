@@ -3,6 +3,7 @@
 import logging
 from contextlib import asynccontextmanager
 
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -22,24 +23,48 @@ from app.services.config_propagation import (
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("agp-backend")
 
-# Fail closed: refuse to start with the built-in dev JWT secret outside of
-# explicit dev mode — matches the gateway's check (gateway/cmd/gateway/main.go).
-if settings.jwt_secret == "dev-secret-2026" and settings.agp_env != "dev":
-    logger.error(
-        "Refusing to start: JWT_SECRET is the built-in dev default. "
-        "Set JWT_SECRET in .env (and JWT_ISSUER) or set AGP_ENV=dev to proceed."
-    )
-    raise SystemExit(1)
+def validate_startup_settings(cfg) -> None:
+    """Validate critical secrets fail-closed before accepting traffic."""
+    # Fail closed: refuse to start with the built-in dev JWT secret outside of
+    # explicit dev mode — matches the gateway's check (gateway/cmd/gateway/main.go).
+    if cfg.jwt_secret == "dev-secret-2026" and cfg.agp_env != "dev":
+        logger.error(
+            "Refusing to start: JWT_SECRET is the built-in dev default. "
+            "Set JWT_SECRET in .env (and JWT_ISSUER) or set AGP_ENV=dev to proceed."
+        )
+        raise SystemExit(1)
 
-# /internal endpoints authenticate gateway calls with this shared secret. An
-# empty token leaves the gateway config fallback open — refuse in prod.
-if not settings.internal_api_token and settings.agp_env != "dev":
-    logger.error(
-        "Refusing to start: INTERNAL_API_TOKEN is not set. "
-        "The gateway->backend /internal/config fallback would be unauthenticated. "
-        "Set INTERNAL_API_TOKEN in .env (same value on the gateway) or set AGP_ENV=dev."
-    )
-    raise SystemExit(1)
+    # /internal endpoints authenticate gateway calls with this shared secret. An
+    # empty token leaves the gateway config fallback open — refuse in prod.
+    if not cfg.internal_api_token and cfg.agp_env != "dev":
+        logger.error(
+            "Refusing to start: INTERNAL_API_TOKEN is not set. "
+            "The gateway->backend /internal/config fallback would be unauthenticated. "
+            "Set INTERNAL_API_TOKEN in .env (same value on the gateway) or set AGP_ENV=dev."
+        )
+        raise SystemExit(1)
+
+    # Downstream credentials are Fernet-encrypted at rest. Refuse to boot in prod
+    # without a valid key, and fail fast in dev if a malformed key is provided.
+    if not cfg.fernet_key:
+        if cfg.agp_env != "dev":
+            logger.error(
+                "Refusing to start: FERNET_KEY is not set. "
+                "Set FERNET_KEY in .env (generate with Fernet.generate_key()) or set AGP_ENV=dev."
+            )
+            raise SystemExit(1)
+    else:
+        try:
+            key_bytes = cfg.fernet_key.encode() if isinstance(cfg.fernet_key, str) else cfg.fernet_key
+            Fernet(key_bytes)
+        except Exception:
+            logger.error(
+                "Refusing to start: FERNET_KEY is invalid (must be a urlsafe-base64 32-byte key)."
+            )
+            raise SystemExit(1)
+
+
+validate_startup_settings(settings)
 
 
 
@@ -81,7 +106,12 @@ app = FastAPI(
 )
 
 # CORS Middleware
-origins = settings.cors_origins.split(",") if settings.cors_origins != "*" else ["*"]
+cors_raw = settings.cors_origins.strip()
+origins = (
+    ["*"]
+    if cors_raw == "*"
+    else [o.strip() for o in cors_raw.split(",") if o.strip()]
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,

@@ -122,7 +122,12 @@ async def get_current_user(
         )
     token = credentials.credentials
     try:
-        payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=["HS256"],
+            issuer=settings.jwt_issuer,
+        )
         if payload.get("type") != "user_session":
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -232,7 +237,12 @@ async def validate_ws_token_session(token: str) -> Optional[dict]:
     if not token:
         return None
     try:
-        payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=["HS256"],
+            issuer=settings.jwt_issuer,
+        )
         if payload.get("type") != "user_session":
             return None
         user_id = payload.get("sub")
