@@ -28,6 +28,12 @@ ENV BACKEND_URL=$BACKEND_URL
 ARG NEXT_PUBLIC_API_URL=
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 
+# NEXT_PUBLIC_WS_URL overrides the WebSocket base URL (e.g. wss://api.example.com)
+# when WebSocket upgrades bypass the Next.js server. Leave empty to derive from
+# NEXT_PUBLIC_API_URL or use same-origin window.location.host.
+ARG NEXT_PUBLIC_WS_URL=
+ENV NEXT_PUBLIC_WS_URL=$NEXT_PUBLIC_WS_URL
+
 # NEXT_PUBLIC_GATEWAY_URL is the gateway's MCP endpoint host. The frontend's
 # AgentConnectionSnippet auto-generates the MCP URL from window.location.hostname
 # (the frontend host) when this is unset, which is WRONG when the gateway is a
