@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -45,7 +46,11 @@ func internalTokenOK(r *http.Request, expected string) bool {
 }
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	logLevel := slog.LevelInfo
+	if os.Getenv("AGP_ENV") == "dev" {
+		logLevel = slog.LevelDebug
+	}
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel}))
 	slog.SetDefault(logger)
 
 	cfg := config.Load()
@@ -69,11 +74,15 @@ func main() {
 	defer cancel()
 
 	// --- Redis ---
-	rdb := redis.NewClient(&redis.Options{
+	redisOpts := &redis.Options{
 		Addr:     cfg.RedisAddr,
 		Password: cfg.RedisPassword,
 		DB:       cfg.RedisDB,
-	})
+	}
+	if cfg.RedisTLS {
+		redisOpts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	rdb := redis.NewClient(redisOpts)
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		logger.Error("failed to connect to Redis", "error", err)
 		os.Exit(1)

@@ -199,6 +199,7 @@ func (s *Server) HandleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		sendOAuthError(w, http.StatusBadRequest, "invalid_request", "failed to read body")
@@ -1079,11 +1080,16 @@ func parseTokenRequest(r *http.Request) (*TokenRequest, error) {
 	contentType := r.Header.Get("Content-Type")
 	if strings.Contains(contentType, "application/json") {
 		body, err := io.ReadAll(r.Body)
-		if err == nil && len(body) > 0 {
+		if err != nil {
+			return nil, fmt.Errorf("failed to read request body: %w", err)
+		}
+		if len(body) > 0 {
 			_ = json.Unmarshal(body, req)
 		}
 	} else {
-		_ = r.ParseForm()
+		if err := r.ParseForm(); err != nil {
+			return nil, fmt.Errorf("failed to parse form: %w", err)
+		}
 		if gt := r.FormValue("grant_type"); gt != "" {
 			req.GrantType = gt
 		}
@@ -1120,6 +1126,7 @@ func (s *Server) HandleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	req, err := parseTokenRequest(r)
 	if err != nil {
 		sendOAuthError(w, http.StatusBadRequest, "invalid_request", "malformed token request")
@@ -1396,10 +1403,18 @@ func (s *Server) HandleRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = r.ParseForm()
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := r.ParseForm(); err != nil {
+		sendOAuthError(w, http.StatusBadRequest, "invalid_request", "failed to read request body")
+		return
+	}
 	token := r.FormValue("token")
 	if token == "" {
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			sendOAuthError(w, http.StatusBadRequest, "invalid_request", "failed to read request body")
+			return
+		}
 		var jsonReq struct {
 			Token string `json:"token"`
 		}

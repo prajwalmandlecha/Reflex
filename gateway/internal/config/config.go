@@ -4,6 +4,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -21,6 +22,7 @@ type Config struct {
 	RedisAddr     string
 	RedisPassword string
 	RedisDB       int
+	RedisTLS      bool
 
 	// Postgres
 	PostgresDSN string
@@ -54,6 +56,7 @@ func Load() *Config {
 		RedisAddr:     envOr("REDIS_ADDR", "localhost:6379"),
 		RedisPassword: envOr("REDIS_PASSWORD", ""),
 		RedisDB:       envIntOr("REDIS_DB", 0),
+		RedisTLS:      envBoolOr("REDIS_TLS", false),
 
 		PostgresDSN:   envOr("POSTGRES_DSN", ""),
 		BackendURL:    envOr("BACKEND_URL", ""),
@@ -91,6 +94,15 @@ func envDurationOr(key string, fallback time.Duration) time.Duration {
 	if v := os.Getenv(key); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			return d
+		}
+	}
+	return fallback
+}
+
+func envBoolOr(key string, fallback bool) bool {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
 		}
 	}
 	return fallback
