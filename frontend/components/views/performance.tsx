@@ -112,12 +112,12 @@ export function PerformanceView({
         </div>
 
         <div className="glass rounded-xl border-white/[0.08] p-5">
-          <p className="text-xs text-ink-secondary">Gateway Overhead (p50)</p>
+          <p className="text-xs text-ink-secondary">Gateway Processing (p50)</p>
           <p className="mt-1 font-mono text-2xl font-bold text-amber-400 tabular">
             {overheadP50.toFixed(2)}ms
           </p>
           <p className="mt-2 text-xs text-ink-secondary/70 tabular">
-            Governance stage: {governanceP50.toFixed(2)}ms · auth, config, parse, write
+            Governance: {governanceP50.toFixed(2)}ms · excl. client RTT
           </p>
         </div>
 
@@ -137,7 +137,7 @@ export function PerformanceView({
             {totalP50.toFixed(2)}ms
           </p>
           <p className="mt-2 text-xs text-ink-secondary/70">
-            End-to-End Interceptor Latency
+            Gateway-measured total (excl. client RTT)
           </p>
         </div>
       </div>

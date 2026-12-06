@@ -52,7 +52,7 @@ export function OverheadGauge({ overheadMs, governanceMs, totalMs }: OverheadGau
 
       <div className="mt-3 text-center space-y-0.5">
         <p className="text-xs font-mono text-ink-secondary tabular">
-          Governance: <span className="font-semibold text-ink-primary">{overheadMs.toFixed(2)}ms</span>
+          Proxy processing: <span className="font-semibold text-ink-primary">{overheadMs.toFixed(2)}ms</span>
         </p>
         <p className="text-[11px] text-ink-secondary/70 font-mono tabular">
           Out of <span className="text-ink-secondary">{totalMs.toFixed(2)}ms</span> total
