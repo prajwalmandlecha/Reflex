@@ -33,6 +33,9 @@ type Config struct {
 	// Shared secret sent as X-Internal-Token on backend /internal calls
 	InternalToken string
 
+	// Fernet symmetric key (shared with backend) to decrypt downstream creds in Redis
+	FernetKey string
+
 	// JWT & OAuth
 	JWTSecret       string
 	JWTIssuer       string
@@ -61,6 +64,7 @@ func Load() *Config {
 		PostgresDSN:   envOr("POSTGRES_DSN", ""),
 		BackendURL:    envOr("BACKEND_URL", ""),
 		InternalToken: envOr("INTERNAL_API_TOKEN", ""),
+		FernetKey:     envOr("FERNET_KEY", ""),
 
 		JWTSecret:       envOr("GATEWAY_JWT_SECRET", envOr("JWT_SECRET", "dev-secret-2026")),
 		JWTIssuer:       envOr("GATEWAY_JWT_ISSUER", envOr("JWT_ISSUER", "agp-gateway")),

@@ -5,6 +5,7 @@
 package db
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -17,6 +18,7 @@ type AgentClass struct {
 	DefaultAllowedTools []string           `json:"default_allowed_tools"`
 	DefaultConstraints  []byte             `json:"default_constraints"`
 	DefaultCaps         []byte             `json:"default_caps"`
+	DefaultRules        []byte             `json:"default_rules"`
 	Status              pgtype.Text        `json:"status"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
@@ -29,6 +31,7 @@ type AgentInstance struct {
 	ConstraintOverrides []byte             `json:"constraint_overrides"`
 	CapOverrides        []byte             `json:"cap_overrides"`
 	ToolOverrides       []string           `json:"tool_overrides"`
+	CreatedBy           pgtype.Text        `json:"created_by"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
@@ -59,23 +62,45 @@ type AuditLog struct {
 }
 
 type BankConnection struct {
-	ID             string             `json:"id"`
-	Name           string             `json:"name"`
-	SourceType     string             `json:"source_type"`
-	McpUrl         pgtype.Text        `json:"mcp_url"`
-	BaseUrl        pgtype.Text        `json:"base_url"`
-	OpenapiSpec    pgtype.Text        `json:"openapi_spec"`
-	CredentialType pgtype.Text        `json:"credential_type"`
-	EncryptedCreds pgtype.Text        `json:"encrypted_creds"`
-	Status         pgtype.Text        `json:"status"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ID                string             `json:"id"`
+	Name              string             `json:"name"`
+	SourceType        string             `json:"source_type"`
+	McpUrl            pgtype.Text        `json:"mcp_url"`
+	BaseUrl           pgtype.Text        `json:"base_url"`
+	OpenapiSpec       pgtype.Text        `json:"openapi_spec"`
+	CredentialType    pgtype.Text        `json:"credential_type"`
+	EncryptedCreds    pgtype.Text        `json:"encrypted_creds"`
+	Status            pgtype.Text        `json:"status"`
+	SensitiveResponse pgtype.Bool        `json:"sensitive_response"`
+	CustomHeaders     json.RawMessage    `json:"custom_headers"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
 type ConfigVersion struct {
 	ID        int32              `json:"id"`
 	Version   int64              `json:"version"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type FleetCap struct {
+	ID         int32              `json:"id"`
+	Caps       []byte             `json:"caps"`
+	RateLimits []byte             `json:"rate_limits"`
+	FleetRules []byte             `json:"fleet_rules"`
+	UpdatedBy  pgtype.Text        `json:"updated_by"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
+type GuardrailVersion struct {
+	ID            int64              `json:"id"`
+	Scope         string             `json:"scope"`
+	TargetID      pgtype.Text        `json:"target_id"`
+	Version       int32              `json:"version"`
+	Manifest      json.RawMessage    `json:"manifest"`
+	ChangedBy     pgtype.Text        `json:"changed_by"`
+	ChangeSummary pgtype.Text        `json:"change_summary"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
 type Policy struct {
@@ -87,6 +112,7 @@ type Policy struct {
 	Version     int32              `json:"version"`
 	RegoSource  pgtype.Text        `json:"rego_source"`
 	VisualRules []byte             `json:"visual_rules"`
+	Groups      []byte             `json:"groups"`
 	Status      pgtype.Text        `json:"status"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
@@ -112,6 +138,13 @@ type Prompt struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
+type RedactionKey struct {
+	ID        int32              `json:"id"`
+	Keys      []byte             `json:"keys"`
+	UpdatedBy pgtype.Text        `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Resource struct {
 	ID               int32              `json:"id"`
 	BankConnectionID string             `json:"bank_connection_id"`
@@ -134,12 +167,52 @@ type StopEvent struct {
 }
 
 type Tool struct {
-	ID               int32              `json:"id"`
-	BankConnectionID string             `json:"bank_connection_id"`
-	Name             string             `json:"name"`
-	Description      pgtype.Text        `json:"description"`
-	InputSchema      []byte             `json:"input_schema"`
-	UnderlyingOps    []byte             `json:"underlying_ops"`
-	Exposed          pgtype.Bool        `json:"exposed"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ID                 int32              `json:"id"`
+	BankConnectionID   string             `json:"bank_connection_id"`
+	Name               string             `json:"name"`
+	Description        pgtype.Text        `json:"description"`
+	InputSchema        []byte             `json:"input_schema"`
+	UnderlyingOps      []byte             `json:"underlying_ops"`
+	Exposed            pgtype.Bool        `json:"exposed"`
+	SensitiveResponse  pgtype.Bool        `json:"sensitive_response"`
+	RedactRequestKeys  []byte             `json:"redact_request_keys"`
+	RedactResponseKeys []byte             `json:"redact_response_keys"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
+type User struct {
+	ID                 string             `json:"id"`
+	Email              string             `json:"email"`
+	FullName           string             `json:"full_name"`
+	PasswordHash       string             `json:"password_hash"`
+	Role               string             `json:"role"`
+	Status             string             `json:"status"`
+	MustChangePassword pgtype.Bool        `json:"must_change_password"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	LastLoginAt        pgtype.Timestamptz `json:"last_login_at"`
+}
+
+type UserAuditLog struct {
+	ID           int64              `json:"id"`
+	ActorID      string             `json:"actor_id"`
+	ActorEmail   string             `json:"actor_email"`
+	Action       string             `json:"action"`
+	TargetUserID pgtype.Text        `json:"target_user_id"`
+	TargetEmail  pgtype.Text        `json:"target_email"`
+	Details      []byte             `json:"details"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	PrevHash     pgtype.Text        `json:"prev_hash"`
+	EntryHash    pgtype.Text        `json:"entry_hash"`
+}
+
+type UserSession struct {
+	ID        string             `json:"id"`
+	UserID    string             `json:"user_id"`
+	TokenJti  string             `json:"token_jti"`
+	IpAddress pgtype.Text        `json:"ip_address"`
+	UserAgent pgtype.Text        `json:"user_agent"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt time.Time          `json:"expires_at"`
+	Revoked   pgtype.Bool        `json:"revoked"`
 }

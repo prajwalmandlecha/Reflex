@@ -21,8 +21,8 @@ services:
 
   redis:
     image: redis:7.2-alpine
-    # Redis holds agent config, kill-switch keys, spend counters AND the
-    # decrypted downstream bank credentials handed to the gateway. It must not
+    # Redis holds agent config, kill-switch keys, spend counters, and
+    # Fernet-encrypted downstream bank credentials for the gateway. It must not
     # be reachable without a password.
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-reflex-redis-dev}", "--appendonly", "yes", "--appendfsync", "everysec", "--save", "60", "1"]
     ports:
@@ -94,6 +94,7 @@ services:
       AGP_ENV: "${AGP_ENV:-dev}"
       ALLOW_PRIVATE_DOWNSTREAM: "${ALLOW_PRIVATE_DOWNSTREAM:-false}"
       INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in .env}"
+      FERNET_KEY: "${FERNET_KEY:?Set FERNET_KEY in .env}"
       GATEWAY_JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
       GATEWAY_JWT_ISSUER: "${JWT_ISSUER:-agp-gateway}"
     healthcheck:

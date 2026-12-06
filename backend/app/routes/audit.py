@@ -226,128 +226,164 @@ async def list_audit_log(
     return res
 
 
+AUDIT_VERIFY_BATCH_SIZE = 2000
+
+
 @router.get("/verify", response_model=AuditVerificationResult)
 async def verify_audit_log_integrity(current_user: dict = Depends(require_permission("audit:verify"))):
-    pool = get_pool()
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            """
-            SELECT id, ts, agent_id, agent_class_id, action, bank_connection_id, params, response_data, decision, deny_stage, deny_rule, deny_ref, governance_overhead_ms, reason, prev_hash, entry_hash
-            FROM audit_log
-            ORDER BY id ASC
-            """
-        )
+    return await _verify_audit_log(get_pool(), batch_size=AUDIT_VERIFY_BATCH_SIZE)
 
-    if not rows:
-        return AuditVerificationResult(valid=True, total_records=0, verified_until_id=0)
 
+async def _verify_audit_log(pool, batch_size: int = AUDIT_VERIFY_BATCH_SIZE) -> AuditVerificationResult:
+    """Verify the audit_log hash chain in keyset-paginated batches."""
+    total_records = 0
     prev_hash = ""
     last_good_id = 0
-    for r in rows:
-        row_prev_hash = r["prev_hash"] or ""
-        # 1. Linkage: this row must chain to the previous row's entry_hash.
-        if row_prev_hash != prev_hash:
-            return AuditVerificationResult(
-                valid=False,
-                total_records=len(rows),
-                verified_until_id=last_good_id,
-                error_message=f"Hash chain mismatch at row ID {r['id']}: expected prev_hash '{prev_hash}', got '{r['prev_hash']}'",
-            )
-        # 2. Content integrity: recompute the hash from the stored fields so a
-        # row whose content was edited (while keeping both hashes) is caught.
-        verified = (
-            _compute_entry_hash(prev_hash, r, "current") == r["entry_hash"]
-            or _compute_entry_hash(prev_hash, r, "v1") == r["entry_hash"]
-        )
-        if not verified:
-            # Legacy rows (pre-2026-08-19) hashed with the old field set,
-            # including the call's spend delta (not persisted — recover from
-            # the row's own declared params).
-            for delta in _legacy_spend_delta_candidates(r):
-                if _compute_entry_hash(prev_hash, r, "legacy", delta) == r["entry_hash"]:
-                    verified = True
-                    break
-        if not verified:
-            return AuditVerificationResult(
-                valid=False,
-                total_records=len(rows),
-                verified_until_id=last_good_id,
-                error_message=f"Content hash mismatch at row ID {r['id']}: stored entry_hash does not match recomputed content hash",
-            )
-        prev_hash = r["entry_hash"]
-        last_good_id = r["id"]
+    after_id = 0
 
-    ops_result = await _verify_ops_trail(pool)
+    async with pool.acquire() as conn:
+        while True:
+            rows = await conn.fetch(
+                """
+                SELECT id, ts, agent_id, agent_class_id, action, bank_connection_id, params, response_data, decision, deny_stage, deny_rule, deny_ref, governance_overhead_ms, reason, prev_hash, entry_hash
+                FROM audit_log
+                WHERE id > $1
+                ORDER BY id ASC
+                LIMIT $2
+                """,
+                after_id,
+                batch_size,
+            )
+            if not rows:
+                break
+
+            for r in rows:
+                after_id = r["id"]
+                total_records += 1
+                row_prev_hash = r["prev_hash"] or ""
+                # 1. Linkage: this row must chain to the previous row's entry_hash.
+                if row_prev_hash != prev_hash:
+                    return AuditVerificationResult(
+                        valid=False,
+                        total_records=total_records,
+                        verified_until_id=last_good_id,
+                        error_message=f"Hash chain mismatch at row ID {r['id']}: expected prev_hash '{prev_hash}', got '{r['prev_hash']}'",
+                    )
+                # 2. Content integrity: recompute the hash from the stored fields so a
+                # row whose content was edited (while keeping both hashes) is caught.
+                verified = (
+                    _compute_entry_hash(prev_hash, r, "current") == r["entry_hash"]
+                    or _compute_entry_hash(prev_hash, r, "v1") == r["entry_hash"]
+                )
+                if not verified:
+                    # Legacy rows (pre-2026-08-19) hashed with the old field set,
+                    # including the call's spend delta (not persisted — recover from
+                    # the row's own declared params).
+                    for delta in _legacy_spend_delta_candidates(r):
+                        if _compute_entry_hash(prev_hash, r, "legacy", delta) == r["entry_hash"]:
+                            verified = True
+                            break
+                if not verified:
+                    return AuditVerificationResult(
+                        valid=False,
+                        total_records=total_records,
+                        verified_until_id=last_good_id,
+                        error_message=f"Content hash mismatch at row ID {r['id']}: stored entry_hash does not match recomputed content hash",
+                    )
+                prev_hash = r["entry_hash"]
+                last_good_id = r["id"]
+
+            if len(rows) < batch_size:
+                break
+
+    if total_records == 0:
+        return AuditVerificationResult(valid=True, total_records=0, verified_until_id=0)
+
+    ops_result = await _verify_ops_trail(pool, batch_size=batch_size)
 
     return AuditVerificationResult(
         valid=ops_result["valid"],
-        total_records=len(rows),
+        total_records=total_records,
         verified_until_id=last_good_id,
         ops_trail=ops_result,
     )
 
 
-async def _verify_ops_trail(pool) -> dict:
-    """Verify the hash chain of the ops trail (user_audit_log).
+async def _verify_ops_trail(pool, batch_size: int = AUDIT_VERIFY_BATCH_SIZE) -> dict:
+    """Verify the hash chain of the ops trail (user_audit_log) in batches.
 
     Rows written before the chain existed carry entry_hash='' — linkage-only
     (their count is reported as unchained so a blanked trail is visible)."""
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT id, actor_id, actor_email, action, target_user_id, target_email, details, created_at, prev_hash, entry_hash FROM user_audit_log ORDER BY id ASC"
-        )
-
+    total_records = 0
     unchained = 0
     prev_hash = ""
-    for r in rows:
-        row_prev = r["prev_hash"] or ""
-        if row_prev != prev_hash:
-            return {
-                "valid": False,
-                "total_records": len(rows),
-                "unchained": unchained,
-                "error_message": f"Ops trail chain mismatch at row ID {r['id']}: expected prev_hash '{prev_hash}', got '{r['prev_hash']}'",
-            }
-        if not r["entry_hash"]:
-            # Pre-chain legacy row — linkage only.
-            unchained += 1
-            continue
-        details = r["details"]
-        if isinstance(details, str):
-            try:
-                details = json.loads(details)
-            except (json.JSONDecodeError, TypeError):
-                details = {}
-        created_at = r["created_at"]
-        if created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=datetime.timezone.utc)
-        content = json.dumps(
-            {
-                "actor_id": r["actor_id"],
-                "actor_email": r["actor_email"],
-                "action": r["action"],
-                "target_user_id": r["target_user_id"] or "",
-                "target_email": r["target_email"] or "",
-                "details": details,
-                "created_at": created_at.astimezone(datetime.timezone.utc).isoformat(),
-            },
-            separators=(",", ":"),
-            ensure_ascii=False,
-            sort_keys=True,
-        )
-        h = hashlib.sha256()
-        h.update(prev_hash.encode())
-        h.update(content.encode())
-        if h.hexdigest() != r["entry_hash"]:
-            return {
-                "valid": False,
-                "total_records": len(rows),
-                "unchained": unchained,
-                "error_message": f"Ops trail content hash mismatch at row ID {r['id']}: stored entry_hash does not match recomputed content hash",
-            }
-        prev_hash = r["entry_hash"]
+    after_id = 0
 
-    return {"valid": True, "total_records": len(rows), "unchained": unchained, "error_message": None}
+    async with pool.acquire() as conn:
+        while True:
+            rows = await conn.fetch(
+                "SELECT id, actor_id, actor_email, action, target_user_id, target_email, details, created_at, prev_hash, entry_hash "
+                "FROM user_audit_log WHERE id > $1 ORDER BY id ASC LIMIT $2",
+                after_id,
+                batch_size,
+            )
+            if not rows:
+                break
+
+            for r in rows:
+                after_id = r["id"]
+                total_records += 1
+                row_prev = r["prev_hash"] or ""
+                if row_prev != prev_hash:
+                    return {
+                        "valid": False,
+                        "total_records": total_records,
+                        "unchained": unchained,
+                        "error_message": f"Ops trail chain mismatch at row ID {r['id']}: expected prev_hash '{prev_hash}', got '{r['prev_hash']}'",
+                    }
+                if not r["entry_hash"]:
+                    # Pre-chain legacy row — linkage only.
+                    unchained += 1
+                    continue
+                details = r["details"]
+                if isinstance(details, str):
+                    try:
+                        details = json.loads(details)
+                    except (json.JSONDecodeError, TypeError):
+                        details = {}
+                created_at = r["created_at"]
+                if created_at.tzinfo is None:
+                    created_at = created_at.replace(tzinfo=datetime.timezone.utc)
+                content = json.dumps(
+                    {
+                        "actor_id": r["actor_id"],
+                        "actor_email": r["actor_email"],
+                        "action": r["action"],
+                        "target_user_id": r["target_user_id"] or "",
+                        "target_email": r["target_email"] or "",
+                        "details": details,
+                        "created_at": created_at.astimezone(datetime.timezone.utc).isoformat(),
+                    },
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
+                h = hashlib.sha256()
+                h.update(prev_hash.encode())
+                h.update(content.encode())
+                if h.hexdigest() != r["entry_hash"]:
+                    return {
+                        "valid": False,
+                        "total_records": total_records,
+                        "unchained": unchained,
+                        "error_message": f"Ops trail content hash mismatch at row ID {r['id']}: stored entry_hash does not match recomputed content hash",
+                    }
+                prev_hash = r["entry_hash"]
+
+            if len(rows) < batch_size:
+                break
+
+    return {"valid": True, "total_records": total_records, "unchained": unchained, "error_message": None}
 
 
 @router.get("/export")

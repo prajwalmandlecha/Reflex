@@ -521,21 +521,14 @@ def validate_custom_headers(raw: dict[str, Any] | None) -> dict[str, str]:
 
 
 def _build_downstream_auth(credential_type: str | None, encrypted_creds: str | None) -> dict | None:
-    """Decrypt a connection's stored credentials into a downstream-auth descriptor
-    the gateway can inject at proxy time. Returns None when no creds are set.
+    """Package a connection's Fernet-encrypted credentials for Redis storage.
 
-    The gateway never sees FERNET_KEY — the backend decrypts here and hands the
-    gateway the ready-to-use secret via Redis (which is already the trusted
-    config channel)."""
+    Credentials remain Fernet-encrypted inside Redis (agp:connections) so a
+    Redis dump or compromise never exposes plaintext downstream secrets. The
+    gateway decrypts them in process memory using the shared FERNET_KEY."""
     if not encrypted_creds or not credential_type:
         return None
-    try:
-        from app.crypto import decrypt
-        secret = decrypt(encrypted_creds)
-    except Exception as e:
-        logger.error("failed to decrypt creds for downstream auth (skipping): %s", e)
-        return None
-    return {"type": credential_type, "secret": secret}
+    return {"type": credential_type, "encrypted_secret": encrypted_creds}
 
 
 @_non_fatal_cache
@@ -558,7 +551,7 @@ async def cache_bank_connections():
                 # Include the raw spec so the gateway can virtualize OpenAPI
                 # connections into MCP tools (G7).
                 "openapi_spec": r["openapi_spec"],
-                # Decrypted downstream credentials for the gateway to inject.
+                # Downstream credentials remain Fernet-encrypted in Redis; the gateway decrypts in memory.
                 "downstream_auth": _build_downstream_auth(r["credential_type"], r["encrypted_creds"]),
                 "custom_headers": parse_custom_headers(_record_field(r, "custom_headers", {})),
                 "sensitive_response": bool(r["sensitive_response"]),

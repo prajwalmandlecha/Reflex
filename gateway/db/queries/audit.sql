@@ -8,7 +8,7 @@ ORDER BY
 LIMIT
     1;
 
--- name: ListAuditLogForVerify :many
+-- name: ListAuditLogVerifyBatch :many
 SELECT
     id,
     ts,
@@ -28,8 +28,12 @@ SELECT
     entry_hash
 FROM
     audit_log
+WHERE
+    id > @after_id
 ORDER BY
-    id ASC;
+    id ASC
+LIMIT
+    @batch_limit;
 
 -- name: InsertAuditEntry :exec
 INSERT INTO

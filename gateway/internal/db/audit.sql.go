@@ -133,7 +133,7 @@ func (q *Queries) InsertAuditEntry(ctx context.Context, arg InsertAuditEntryPara
 	return err
 }
 
-const listAuditLogForVerify = `-- name: ListAuditLogForVerify :many
+const listAuditLogVerifyBatch = `-- name: ListAuditLogVerifyBatch :many
 SELECT
     id,
     ts,
@@ -153,11 +153,20 @@ SELECT
     entry_hash
 FROM
     audit_log
+WHERE
+    id > $1
 ORDER BY
     id ASC
+LIMIT
+    $2
 `
 
-type ListAuditLogForVerifyRow struct {
+type ListAuditLogVerifyBatchParams struct {
+	AfterID    int64 `json:"after_id"`
+	BatchLimit int32 `json:"batch_limit"`
+}
+
+type ListAuditLogVerifyBatchRow struct {
 	ID                   int64         `json:"id"`
 	Ts                   time.Time     `json:"ts"`
 	AgentID              string        `json:"agent_id"`
@@ -176,15 +185,15 @@ type ListAuditLogForVerifyRow struct {
 	EntryHash            string        `json:"entry_hash"`
 }
 
-func (q *Queries) ListAuditLogForVerify(ctx context.Context) ([]ListAuditLogForVerifyRow, error) {
-	rows, err := q.db.Query(ctx, listAuditLogForVerify)
+func (q *Queries) ListAuditLogVerifyBatch(ctx context.Context, arg ListAuditLogVerifyBatchParams) ([]ListAuditLogVerifyBatchRow, error) {
+	rows, err := q.db.Query(ctx, listAuditLogVerifyBatch, arg.AfterID, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListAuditLogForVerifyRow{}
+	items := []ListAuditLogVerifyBatchRow{}
 	for rows.Next() {
-		var i ListAuditLogForVerifyRow
+		var i ListAuditLogVerifyBatchRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Ts,

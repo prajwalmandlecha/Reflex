@@ -22,6 +22,7 @@ import (
 	"github.com/agp/gateway/internal/config"
 	"github.com/agp/gateway/internal/configcache"
 	"github.com/agp/gateway/internal/constraints"
+	"github.com/agp/gateway/internal/crypto"
 	"github.com/agp/gateway/internal/killswitch"
 	"github.com/agp/gateway/internal/oauth"
 	"github.com/agp/gateway/internal/proxy"
@@ -61,6 +62,21 @@ func main() {
 	if cfg.JWTSecret == "dev-secret-2026" && os.Getenv("AGP_ENV") != "dev" {
 		logger.Error("refusing to start: JWT secret is the built-in dev default; set JWT_SECRET (and JWT_ISSUER) or AGP_ENV=dev to proceed")
 		os.Exit(1)
+	}
+
+	var fernetCrypt *crypto.Fernet
+	if cfg.FernetKey == "" {
+		if os.Getenv("AGP_ENV") != "dev" {
+			logger.Error("refusing to start: FERNET_KEY is not set; set FERNET_KEY in .env or AGP_ENV=dev to proceed")
+			os.Exit(1)
+		}
+	} else {
+		var fErr error
+		fernetCrypt, fErr = crypto.NewFernet(cfg.FernetKey)
+		if fErr != nil {
+			logger.Error("refusing to start: FERNET_KEY is invalid (must be a urlsafe-base64 32-byte key)", "error", fErr)
+			os.Exit(1)
+		}
 	}
 
 	logger.Info("starting AGP gateway",
@@ -152,6 +168,9 @@ func main() {
 	mcpInterceptor.LoadPromptRouting(ctx)
 	mcpInterceptor.LoadResourceRouting(ctx)
 	mcpInterceptor.LoadNativeTargets(ctx)
+	if fernetCrypt != nil {
+		mcpInterceptor.SetFernet(fernetCrypt)
+	}
 	mcpInterceptor.LoadConnectionAuth(ctx)
 	go mcpInterceptor.SubscribeConnectionUpdates(ctx)
 

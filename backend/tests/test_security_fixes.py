@@ -398,3 +398,75 @@ def test_metrics_buffer_computes_per_request_proxy_overhead():
     proxy_stats = snap["latency_percentiles"]["proxy_overhead_ms"]
     assert proxy_stats["p50"] == pytest.approx(2.0)
     assert proxy_stats["avg"] == pytest.approx(2.0)
+
+
+def test_build_downstream_auth_keeps_secret_encrypted_in_redis(monkeypatch):
+    from cryptography.fernet import Fernet
+    from app import crypto as app_crypto
+    from app.services.config_propagation import _build_downstream_auth
+
+    key = Fernet.generate_key().decode()
+    token = Fernet(key.encode()).encrypt(b"super-secret-bank-token").decode()
+
+    monkeypatch.setattr(app_crypto, "_fernet", None)
+    desc = _build_downstream_auth("bearer", token)
+    assert desc == {"type": "bearer", "encrypted_secret": token}
+    assert "secret" not in desc
+
+
+@pytest.mark.asyncio
+async def test_audit_verify_uses_keyset_pagination_across_batches():
+    from datetime import datetime, timezone
+    from app.routes.audit import _compute_entry_hash, _verify_audit_log
+
+    base_ts = datetime(2026, 8, 19, 12, 0, 0, tzinfo=timezone.utc)
+    all_rows = []
+    prev = ""
+    for i in range(1, 6):
+        row = {
+            "id": i,
+            "ts": base_ts.replace(second=i),
+            "agent_id": "agent-1",
+            "agent_class_id": "payments",
+            "action": "transfer",
+            "bank_connection_id": "bank-1",
+            "params": {"amount": 10 * i},
+            "response_data": {"ok": True},
+            "decision": "allow",
+            "deny_stage": "",
+            "deny_rule": "",
+            "deny_ref": "",
+            "governance_overhead_ms": 0.5,
+            "reason": "ok",
+            "prev_hash": prev,
+        }
+        row["entry_hash"] = _compute_entry_hash(prev, row, "current")
+        all_rows.append(row)
+        prev = row["entry_hash"]
+
+    cursors = []
+
+    class FakeConn:
+        async def fetch(self, sql, *args):
+            if "FROM audit_log" in sql:
+                after_id, limit = args
+                cursors.append((after_id, limit))
+                return [r for r in all_rows if r["id"] > after_id][:limit]
+            return []
+
+    class FakeAcquire:
+        async def __aenter__(self):
+            return FakeConn()
+
+        async def __aexit__(self, *args):
+            return False
+
+    class FakePool:
+        def acquire(self):
+            return FakeAcquire()
+
+    res = await _verify_audit_log(FakePool(), batch_size=2)
+    assert res.valid is True
+    assert res.total_records == 5
+    assert res.verified_until_id == 5
+    assert cursors == [(0, 2), (2, 2), (4, 2)]

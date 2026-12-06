@@ -31,6 +31,7 @@ import (
 	"github.com/agp/gateway/internal/authz"
 	"github.com/agp/gateway/internal/configcache"
 	"github.com/agp/gateway/internal/constraints"
+	"github.com/agp/gateway/internal/crypto"
 	"github.com/agp/gateway/internal/killswitch"
 	"github.com/agp/gateway/internal/spend"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -136,9 +137,16 @@ type MCPProxy struct {
 	configCache        *configcache.ConfigCache
 	auditor            *audit.Logger
 	jwtMgr             *authn.JWTManager
+	fernet             *crypto.Fernet
 	rdb                *redis.Client
 	logger             *slog.Logger
 	client             *http.Client
+}
+
+// SetFernet configures the Fernet cipher used to decrypt encrypted downstream
+// credentials stored in Redis.
+func (p *MCPProxy) SetFernet(f *crypto.Fernet) {
+	p.fernet = f
 }
 
 // NewMCPProxy creates a governance-enforcing MCP proxy with the given
@@ -221,14 +229,14 @@ type connectionEntry struct {
 	SensitiveResponse bool              `json:"sensitive_response"`
 }
 
-// downstreamAuth carries a connection's decrypted credentials and optional
-// static custom headers so the gateway can inject them on downstream calls.
-// The backend decrypts (it owns FERNET_KEY) and hands the ready-to-use secret
-// via Redis (which is already the trusted config channel).
+// downstreamAuth carries a connection's downstream credentials (Fernet-encrypted
+// in Redis and decrypted into Secret in gateway process memory) and optional
+// static custom headers.
 type downstreamAuth struct {
-	Type          string            `json:"type"` // bearer | api_key | basic | header
-	Secret        string            `json:"secret"`
-	CustomHeaders map[string]string `json:"custom_headers,omitempty"`
+	Type            string            `json:"type"` // bearer | api_key | basic | header
+	EncryptedSecret string            `json:"encrypted_secret,omitempty"`
+	Secret          string            `json:"secret,omitempty"`
+	CustomHeaders   map[string]string `json:"custom_headers,omitempty"`
 }
 
 // --- Connection / Target Loading ---
@@ -288,6 +296,48 @@ func (p *MCPProxy) LoadConnectionAuth(ctx context.Context) {
 	p.loadConnectionAuth(ctx)
 }
 
+func (p *MCPProxy) buildConnectionMaps(mapping map[string]connectionEntry) (map[string]*downstreamAuth, map[string]bool) {
+	newAuth := make(map[string]*downstreamAuth)
+	newSens := make(map[string]bool)
+	for id, conn := range mapping {
+		var entry *downstreamAuth
+		if conn.DownstreamAuth != nil {
+			var resolvedSecret string
+			if conn.DownstreamAuth.EncryptedSecret != "" {
+				if p.fernet == nil {
+					p.logger.Error("FERNET_KEY not configured, cannot decrypt downstream credentials", "connection", id)
+				} else if dec, err := p.fernet.Decrypt(conn.DownstreamAuth.EncryptedSecret); err != nil {
+					p.logger.Error("failed to decrypt downstream credentials", "connection", id, "error", err)
+				} else {
+					resolvedSecret = dec
+				}
+			} else if conn.DownstreamAuth.Secret != "" {
+				// Backwards compatibility for legacy plaintext cache entries during rolling upgrades.
+				resolvedSecret = conn.DownstreamAuth.Secret
+			}
+			if resolvedSecret != "" {
+				entry = &downstreamAuth{
+					Type:   conn.DownstreamAuth.Type,
+					Secret: resolvedSecret,
+				}
+			}
+		}
+		if len(conn.CustomHeaders) > 0 {
+			if entry == nil {
+				entry = &downstreamAuth{}
+			}
+			entry.CustomHeaders = conn.CustomHeaders
+		}
+		if entry != nil {
+			newAuth[id] = entry
+		}
+		if conn.SensitiveResponse {
+			newSens[id] = true
+		}
+	}
+	return newAuth, newSens
+}
+
 // loadConnectionAuth rebuilds the per-connection downstream-auth map from
 // agp:connections. Called whenever connections are reloaded so newly-registered
 // or rotated credentials take effect without a restart.
@@ -305,29 +355,7 @@ func (p *MCPProxy) loadConnectionAuth(ctx context.Context) {
 		return
 	}
 
-	newAuth := make(map[string]*downstreamAuth)
-	newSens := make(map[string]bool)
-	for id, conn := range mapping {
-		var entry *downstreamAuth
-		if conn.DownstreamAuth != nil && conn.DownstreamAuth.Secret != "" {
-			entry = &downstreamAuth{
-				Type:   conn.DownstreamAuth.Type,
-				Secret: conn.DownstreamAuth.Secret,
-			}
-		}
-		if len(conn.CustomHeaders) > 0 {
-			if entry == nil {
-				entry = &downstreamAuth{}
-			}
-			entry.CustomHeaders = conn.CustomHeaders
-		}
-		if entry != nil {
-			newAuth[id] = entry
-		}
-		if conn.SensitiveResponse {
-			newSens[id] = true
-		}
-	}
+	newAuth, newSens := p.buildConnectionMaps(mapping)
 
 	p.connAuthMux.Lock()
 	p.connAuth = newAuth
