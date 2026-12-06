@@ -1,92 +1,58 @@
-# Reflex Control Center UI
+# Reflex Frontend
 
-[![Next.js](https://img.shields.io/badge/Next.js-13.5-black.svg)](https://nextjs.org)
-[![React](https://img.shields.io/badge/React-18-blue.svg)](https://react.dev)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-38bdf8.svg)](https://tailwindcss.com)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue.svg)](https://typescriptlang.org)
+Next.js 13.5 operator dashboard for Reflex. Proxies REST (`/api/v1/*`) and WebSocket (`/ws/*`) traffic to the backend via [`next.config.js`](./next.config.js) so browser requests work same-origin.
 
-The **Reflex Control Center** is an enterprise-grade operator console built with Next.js 13.5, React 18, and Tailwind CSS. It provides financial security teams and platform operators with real-time observability, dynamic policy configuration, instant emergency controls (killswitch check ~61 µs; see the root README's Measured Performance section), and cryptographic audit verification.
+## Views & Components
 
----
-
-## 🏛️ System Features & Dashboard Views
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                      REFLEX OPERATOR DASHBOARD                         │
-├───────────────┬────────────────────────────────────────────────────────┤
-│ Navigation    │ Main Content Panels                                    │
-│               │                                                        │
-│ 📊 Command    │  • Command Center: Live status cards & activity feed   │
-│ 🤖 Classes    │  • Agent Classes: Tool whitelists & spend cap limits   │
-│ ⚡ Instances  │  • Fleet Instances: Active bots & instance status      │
-│ 📜 Policies   │  • Dynamic Policies: Visual rule builder & OPA engine  │
-│ 🔒 Audit Log  │  • Audit Ledger: Tamper-evident SHA-256 verifier       │
-│ 🏦 Connections│  • Bank Connections: Target server & OpenAPI manager   │
-│ 🚨 Fleet Halt │  • Emergency Stop: Sub-ms panic button & killswitches  │
-│ 📈 Metrics    │  • Performance: P50/P95/P99 latency & throughput stats │
-└───────────────┴────────────────────────────────────────────────────────┘
-```
-
----
-
-## 📂 Component Directory Layout
-
-```
+```text
 frontend/
 ├── app/
-│   ├── layout.tsx              <-- Root layout with dark mode background & providers
-│   ├── page.tsx                <-- Main dashboard SPA host component
-│   └── globals.css             <-- Tailwind design system tokens & custom scrollbars
-│
+│   ├── layout.tsx                           # Root layout & providers
+│   ├── page.tsx                             # Dashboard shell
+│   └── globals.css                          # Tailwind styles
 ├── components/
-│   ├── views/                  <-- Main operator dashboard views:
-│   │   ├── command-center.tsx  <-- Overview stats, active fleet cards, live event feed
-│   │   ├── agent-classes.tsx   <-- Agent Profile definitions, whitelists, rule builder
-│   │   ├── agents.tsx          <-- Deployed agent bot instances & revocation status
-│   │   ├── fleet-caps.tsx      <-- Global Fleet Defaults (caps, rate limits, rules)
-│   │   ├── audit-log.tsx       <-- Cryptographic SHA-256 audit ledger & verifier
-│   │   ├── bank-connections.tsx<-- Downstream MCP server endpoints & OpenAPI import
-│   │   ├── emergency-stop.tsx  <-- Fleet-wide emergency stop panic button panel
-│   │   ├── performance.tsx     <-- Real-time latency percentiles & decision distribution
-│   │   ├── activity.tsx        <-- Real-time WebSocket event stream log viewer
-│   │   ├── users.tsx           <-- RBAC user management & password resets
-│   │   └── settings.tsx        <-- Gateway settings & configuration options
-│   │
-│   ├── gov/                    <-- Shared governance widgets & status badges
-│   ├── guardrails/             <-- Guardrail import, preview, Rego & version drawers
-│   └── ui/                     <-- Reusable UI components (buttons, dialogs, cards)
-│
-├── lib/                        <-- API client utilities, WebSocket manager, type definitions
-├── public/                     <-- Static assets & icons
-├── package.json                <-- Project scripts & dependency declarations
-└── tailwind.config.ts          <-- Dark mode color palette & design tokens
+│   ├── views/
+│   │   ├── command-center.tsx               # Fleet status, alerts, live activity summary
+│   │   ├── agent-classes.tsx                # Agent profiles, tool allowlists, unified guardrails editor
+│   │   ├── agents.tsx                       # Agent instances, OAuth 2.1 / MCP snippets, revocation
+│   │   ├── fleet-caps.tsx                   # Fleet-wide default spend caps, rate limits, rules
+│   │   ├── bank-connections.tsx             # MCP / OpenAPI connections, custom headers, redaction
+│   │   ├── audit-log.tsx                    # Request audit table, payload inspector, chain verify
+│   │   ├── activity.tsx                     # Live WebSocket event stream
+│   │   ├── performance.tsx                  # Gateway/governance latency percentiles & overhead gauge
+│   │   ├── users.tsx                        # RBAC user & session management
+│   │   └── login.tsx                        # Operator sign-in
+│   ├── gov/                                 # App shell, emergency stop controls, latency charts
+│   ├── guardrails/                          # Manifest import/preview, Rego drawer, version history
+│   └── ui/                                  # Radix/Tailwind UI primitives & payload viewer
+├── hooks/
+│   └── useWebSocket.ts                      # Authenticated WebSocket hook (/ws/*)
+└── lib/
+    ├── api.ts                               # Typed REST client
+    ├── auth-context.tsx                     # JWT session state
+    └── types.ts                             # API & UI TypeScript types
 ```
 
----
+## Configuration
 
-## 🛠️ Local Setup & Running
+| Variable | Phase | Default | Purpose |
+|---|---|---|---|
+| `BACKEND_URL` | Build + Runtime | `http://localhost:8000` (Docker: `http://backend:8000`) | Upstream FastAPI URL used by Next.js `/api/v1/*` and `/ws/*` rewrites |
+| `NEXT_PUBLIC_API_URL` | Build time | `""` | Optional direct backend URL if not using same-origin rewrites |
+| `NEXT_PUBLIC_WS_URL` | Build time | `""` | Optional direct WebSocket base URL |
+| `NEXT_PUBLIC_GATEWAY_URL` | Build time | `""` | Public gateway URL rendered in agent `mcp.json` connection snippets |
 
-### 1. Install Dependencies
+## Local Development & Verification
+
 ```bash
 cd frontend
 npm install
-```
 
-### 2. Start Development Server
-```bash
+# Typecheck, lint, build
+npm run typecheck
+npm run lint
+npm run build
+
+# Dev server
 npm run dev
 ```
-
-The UI will be accessible at `http://localhost:3000`.
-
----
-
-## ⚡ WebSocket Telemetry Integration
-
-The Control Center automatically establishes persistent WebSocket connections to the backend streams (`/ws/activity`, `/ws/metrics`, `/ws/alerts`, `/ws/fleet`). 
-
-Incoming events automatically update:
-1. **Live Activity Stream**: Real-time ticker of tool calls, approvals, OPA blocks, and spend violations.
-2. **Decision Counters**: Instant increment of allowed vs blocked decisions.
-3. **Emergency Alert Banners**: Immediate visual highlighting if the fleet halt panic button is triggered.
