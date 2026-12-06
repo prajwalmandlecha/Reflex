@@ -10,8 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { BankTool, VisualRule } from '@/lib/types';
-import { LimitsTab } from './limits-tab';
-import { RulesTab } from './rules-tab';
+import { UnifiedGuardrailsTab } from './unified-guardrails-tab';
 import { SummaryTab } from './summary-tab';
 import { isRedundantAllowRule } from './utils';
 
@@ -79,10 +78,31 @@ export function GuardrailsEditor({
     }
   }, [constraintsJson]);
 
-  const activeRuleCount = useMemo(
-    () => rules.filter((r) => !isRedundantAllowRule(r)).length,
-    [rules]
-  );
+  const totalGuardrailCount = useMemo(() => {
+    const ruleCount = rules.filter((r) => !isRedundantAllowRule(r)).length;
+    const selectedSet = new Set(selectedTools);
+    let constraintCount = 0;
+    for (const [tName, conf] of Object.entries(parsedObj)) {
+      if (!selectedSet.has(tName) || !conf || typeof conf !== 'object') continue;
+      const c = conf as Record<string, any>;
+      if (c.rate_limit?.max_calls && c.rate_limit?.window_seconds) constraintCount++;
+      if (Array.isArray(c.shared_rate_limits)) constraintCount += c.shared_rate_limits.length;
+      if (c.time_window?.start && c.time_window?.end) constraintCount++;
+      if (Array.isArray(c.shared_caps)) constraintCount += c.shared_caps.length;
+      for (const p of Object.values(c.params || {}) as Record<string, any>[]) {
+        if (!p || typeof p !== 'object') continue;
+        if (typeof p.max === 'number' && p.max > 0) constraintCount++;
+        if (p.hourly_cents != null) constraintCount++;
+        if (p.daily_cents != null) constraintCount++;
+        if (p.monthly_cents != null) constraintCount++;
+      }
+    }
+    return ruleCount + constraintCount;
+  }, [rules, parsedObj, selectedTools]);
+
+  useEffect(() => {
+    onConstraintErrorChange?.('');
+  }, [onConstraintErrorChange]);
 
   return (
     <div className="space-y-4 rounded-xl border border-white/[0.07] bg-white/[0.015] p-4">
@@ -150,19 +170,13 @@ export function GuardrailsEditor({
         )}
       </div>
 
-      <Tabs defaultValue="limits" className="w-full">
-        <TabsList className="grid h-9 w-full grid-cols-3 rounded-lg bg-[#0f1622] p-1 font-sans text-xs">
+      <Tabs defaultValue="guardrails" className="w-full">
+        <TabsList className="grid h-9 w-full grid-cols-2 rounded-lg bg-[#0f1622] p-1 font-sans text-xs">
           <TabsTrigger
-            value="limits"
+            value="guardrails"
             className="rounded-md text-xs font-medium text-ink-secondary focus-visible:ring-0 data-[state=active]:bg-white/[0.09] data-[state=active]:text-white data-[state=active]:shadow-none"
           >
-            Limits
-          </TabsTrigger>
-          <TabsTrigger
-            value="rules"
-            className="rounded-md text-xs font-medium text-ink-secondary focus-visible:ring-0 data-[state=active]:bg-white/[0.09] data-[state=active]:text-white data-[state=active]:shadow-none"
-          >
-            Rules {activeRuleCount > 0 && `(${activeRuleCount})`}
+            Guardrails {totalGuardrailCount > 0 && `(${totalGuardrailCount})`}
           </TabsTrigger>
           <TabsTrigger
             value="summary"
@@ -172,24 +186,14 @@ export function GuardrailsEditor({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="limits" className="pt-3">
-          <LimitsTab
+        <TabsContent value="guardrails" className="pt-3">
+          <UnifiedGuardrailsTab
             canEdit={canEdit}
             selectedTools={selectedTools}
             tools={tools}
-            targetTool={targetTool}
-            onTargetToolChange={setTargetTool}
+            activeTool={targetTool}
             parsedObj={parsedObj}
             setConstraintsJson={setConstraintsJson}
-            onConstraintErrorChange={onConstraintErrorChange}
-          />
-        </TabsContent>
-
-        <TabsContent value="rules" className="pt-3">
-          <RulesTab
-            canEdit={canEdit}
-            selectedTools={selectedTools}
-            tools={tools}
             rules={rules}
             setRules={setRules}
           />
