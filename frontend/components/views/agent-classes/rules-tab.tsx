@@ -424,7 +424,7 @@ export function RulesTab({
             )}
           >
             <div>
-              <Label htmlFor={`${formId}-rule-tool`} className="text-xs text-ink-secondary">
+              <Label htmlFor={`${formId}-rule-tool`} className="block text-xs text-ink-secondary">
                 Target Tool
               </Label>
               <select
@@ -450,7 +450,7 @@ export function RulesTab({
 
             {editingRuleIdx !== null && ruleEffect === 'allow' && (
               <div>
-                <Label htmlFor={`${formId}-rule-effect`} className="text-xs text-ink-secondary">
+                <Label htmlFor={`${formId}-rule-effect`} className="block text-xs text-ink-secondary">
                   Effect
                 </Label>
                 <select
@@ -466,7 +466,7 @@ export function RulesTab({
             )}
 
             <div>
-              <Label htmlFor={`${formId}-rule-label`} className="text-xs text-ink-secondary">
+              <Label htmlFor={`${formId}-rule-label`} className="block text-xs text-ink-secondary">
                 Rule Label
               </Label>
               <Input
@@ -502,7 +502,7 @@ export function RulesTab({
             {ruleUseCondition ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex min-h-[16px] items-center justify-between">
                     <Label htmlFor={`${formId}-rule-field`} className="text-xs text-ink-secondary">
                       {isTimeConditionOp(ruleOp) ? 'Schedule' : 'Field'}
                     </Label>
@@ -513,7 +513,7 @@ export function RulesTab({
                           setRuleCustomField(false);
                           setRuleField('');
                         }}
-                        className="text-[11px] text-cyan-300 hover:underline"
+                        className="text-[11px] leading-none text-cyan-300 hover:underline"
                       >
                         Choose from list
                       </button>
@@ -566,9 +566,11 @@ export function RulesTab({
                 </div>
 
                 <div>
-                  <Label htmlFor={`${formId}-rule-op`} className="text-xs text-ink-secondary">
-                    Operator
-                  </Label>
+                  <div className="flex min-h-[16px] items-center">
+                    <Label htmlFor={`${formId}-rule-op`} className="text-xs text-ink-secondary">
+                      Operator
+                    </Label>
+                  </div>
                   <select
                     id={`${formId}-rule-op`}
                     value={ruleOp}
@@ -592,9 +594,11 @@ export function RulesTab({
                 </div>
 
                 <div>
-                  <Label htmlFor={`${formId}-rule-val`} className="text-xs text-ink-secondary">
-                    Value
-                  </Label>
+                  <div className="flex min-h-[16px] items-center">
+                    <Label htmlFor={`${formId}-rule-val`} className="text-xs text-ink-secondary">
+                      Value
+                    </Label>
+                  </div>
                   <Input
                     id={`${formId}-rule-val`}
                     value={ruleOp === 'outside_business_hours' ? '09:00-17:00 UTC' : ruleVal}

@@ -1,10 +1,10 @@
 import type { RuleCondition, VisualRule } from '@/lib/types';
 
 export const EDITOR_SELECT_CLS =
-  'mt-1.5 h-9 w-full rounded-md border border-white/[0.08] bg-[#0f1622] px-2.5 font-sans text-xs text-ink-primary transition-colors focus:border-accent focus:outline-none disabled:opacity-40';
+  "mt-1.5 h-9 w-full appearance-none rounded-md border border-white/[0.08] bg-[#0f1622] bg-[url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2214%22%20height%3D%2214%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%238b96a3%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22/%3E%3C/svg%3E')] bg-[length:14px_14px] bg-[right_0.65rem_center] bg-no-repeat pl-2.5 pr-8 font-sans text-xs leading-tight text-ink-primary transition-colors focus:border-accent focus:outline-none disabled:opacity-40";
 
 export const EDITOR_INPUT_CLS =
-  'mt-1.5 h-9 border-white/[0.08] bg-[#0f1622] font-mono text-xs text-white placeholder:text-ink-secondary/50 focus-visible:border-accent disabled:opacity-40';
+  'mt-1.5 h-9 border-white/[0.08] bg-[#0f1622] py-1.5 font-mono text-xs leading-tight text-white placeholder:text-ink-secondary/50 focus-visible:border-accent disabled:opacity-40';
 
 export function fmtCapped(cents: number): string {
   // Unit-neutral: caps apply to any numeric param (money or otherwise), so no
