@@ -12,7 +12,8 @@ export function LiveMetricsPanel({ metrics, isConnected }: LiveMetricsPanelProps
 
   const stages = [
     { key: 'total_ms', name: 'Total End-to-End', color: 'text-ink-primary' },
-    { key: 'governance_overhead_ms', name: 'Governance Overhead', color: 'text-amber-400' },
+    { key: 'proxy_overhead_ms', name: 'Total Gateway Overhead', color: 'text-amber-400' },
+    { key: 'governance_overhead_ms', name: 'Governance Stage', color: 'text-amber-300/80' },
     { key: 'policy_ms', name: 'OPA Policy Eval', color: 'text-accent' },
     { key: 'spend_ms', name: 'Redis Spend Check', color: 'text-purple-400' },
     { key: 'constraint_ms', name: 'Constraint Checker', color: 'text-cyan-400' },

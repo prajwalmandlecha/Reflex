@@ -272,12 +272,12 @@ func (p *MCPProxy) handleOpenAPIRequest(
 			downstreamMs = 0
 		}
 
-		totalMs := ms(time.Since(reqStart))
-
 		if allowed {
 			res := map[string]any{"jsonrpc": "2.0", "id": reqID, "result": mcpResult}
 			p.sendJSONRPCResponse(w, r, res)
 		}
+
+		totalMs := ms(time.Since(reqStart))
 
 		p.recordOutcome(r.Context(), &outcomeParams{
 			agentID:      agentID,

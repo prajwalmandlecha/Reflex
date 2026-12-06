@@ -61,12 +61,19 @@ class MetricsBuffer:
         stage_keys = [
             "total_ms", "killswitch_ms", "constraint_ms",
             "policy_ms", "spend_ms", "downstream_ms", "governance_overhead_ms",
+            "proxy_overhead_ms",
         ]
 
         latencies: dict[str, list[float]] = {k: [] for k in stage_keys}
         for e in recent:
             lat = e.get("latency", {})
             for k in stage_keys:
+                if k == "proxy_overhead_ms":
+                    tot = lat.get("total_ms")
+                    down = lat.get("downstream_ms")
+                    if tot is not None and down is not None:
+                        latencies[k].append(max(float(tot) - float(down), 0.0))
+                    continue
                 v = lat.get(k)
                 if v is not None:
                     latencies[k].append(v)

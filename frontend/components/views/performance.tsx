@@ -28,9 +28,12 @@ export function PerformanceView({
   const totalP50 = p['total_ms']?.p50 || 0;
   const governanceP50 = p['governance_overhead_ms']?.p50 || 0;
   const downstreamP50 = p['downstream_ms']?.p50 || 0;
-  // Gateway overhead = everything this proxy spends outside the upstream call
-  // (auth, config, parse, governance stages, response write, audit enqueue).
-  const overheadP50 = Math.max(totalP50 - downstreamP50, 0);
+  // Gateway overhead = per-request (total_ms - downstream_ms) computed in MetricsBuffer,
+  // falling back to median difference only for snapshots missing proxy_overhead_ms.
+  const overheadP50 = p['proxy_overhead_ms']?.p50 ?? Math.max(totalP50 - downstreamP50, 0);
+  const overheadP95 = p['proxy_overhead_ms']?.p95 ?? (p['governance_overhead_ms']?.p95 || 0);
+  const overheadP99 = p['proxy_overhead_ms']?.p99 ?? (p['governance_overhead_ms']?.p99 || 0);
+  const governanceP95 = p['governance_overhead_ms']?.p95 || 0;
   const ksP50 = p['killswitch_ms']?.p50 || 0;
   const constP50 = p['constraint_ms']?.p50 || 0;
   const policyP50 = p['policy_ms']?.p50 || 0;
@@ -182,10 +185,10 @@ export function PerformanceView({
             <div>
               <span className="font-sans text-ink-secondary text-[11px]">95th Percentile Overhead:</span>
               <p className="mt-1 font-mono text-xl font-bold text-amber-300">
-                {(p['governance_overhead_ms']?.p95 || 0).toFixed(2)}ms
+                {overheadP95.toFixed(2)}ms
               </p>
               <p className="text-xs text-ink-secondary/70">
-                P99: {(p['governance_overhead_ms']?.p99 || 0).toFixed(2)}ms
+                P99: {overheadP99.toFixed(2)}ms · Governance stage P95: {governanceP95.toFixed(2)}ms
               </p>
             </div>
           </div>

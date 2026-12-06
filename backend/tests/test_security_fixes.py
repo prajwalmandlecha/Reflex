@@ -384,3 +384,17 @@ def test_validate_and_parse_custom_headers():
     ]:
         with pytest.raises(ValueError):
             validate_custom_headers(bad)
+
+
+def test_metrics_buffer_computes_per_request_proxy_overhead():
+    from app.event_processor import MetricsBuffer
+
+    buf = MetricsBuffer(window_seconds=300)
+    # Two requests with different downstream latencies but exact 1.5ms / 2.5ms proxy overhead
+    buf.add({"decision": "allow", "latency": {"total_ms": 101.5, "downstream_ms": 100.0, "governance_overhead_ms": 0.5}})
+    buf.add({"decision": "allow", "latency": {"total_ms": 502.5, "downstream_ms": 500.0, "governance_overhead_ms": 0.7}})
+
+    snap = buf.snapshot()
+    proxy_stats = snap["latency_percentiles"]["proxy_overhead_ms"]
+    assert proxy_stats["p50"] == pytest.approx(2.0)
+    assert proxy_stats["avg"] == pytest.approx(2.0)
