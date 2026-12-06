@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useMemo, useEffect } from 'react';
-import { copyToClipboard } from '@/lib/utils';
 import {
   Dialog,
   DialogContent,
@@ -17,9 +16,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
-import type { AgentClass } from '@/lib/types';
+import { AgentConnectionSnippet } from '@/components/views/agents/connection-snippet';
+import type { AgentClass, AgentInstance } from '@/lib/types';
 import { api } from '@/lib/api';
-import { Wrench, Key, Copy, Check } from 'lucide-react';
+import { Wrench, CheckCircle2 } from 'lucide-react';
 
 export function CreateAgentDialog({
   open,
@@ -32,18 +32,31 @@ export function CreateAgentDialog({
   classes: AgentClass[];
   onComplete: () => void;
 }) {
+  const [createdAgent, setCreatedAgent] = useState<AgentInstance | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setCreatedAgent(null);
+    }
+  }, [open]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg border-white/[0.08] bg-[rgba(14,20,28,0.94)] backdrop-blur-xl text-ink-primary">
+      <DialogContent
+        className={`${createdAgent ? 'max-w-2xl' : 'max-w-lg'} border-white/[0.08] bg-[rgba(14,20,28,0.94)] backdrop-blur-xl text-ink-primary`}
+      >
         <DialogHeader>
           <DialogTitle className="font-mono text-sm text-ink-primary">
-            Register agent
+            {createdAgent ? 'Connect agent' : 'Register agent'}
           </DialogTitle>
         </DialogHeader>
         <CreateInstanceForm
           classes={classes}
+          createdAgent={createdAgent}
+          onCreated={setCreatedAgent}
           onCancel={() => onOpenChange(false)}
           onComplete={() => {
+            setCreatedAgent(null);
             onOpenChange(false);
             onComplete();
           }}
@@ -55,16 +68,18 @@ export function CreateAgentDialog({
 
 function CreateInstanceForm({
   classes,
+  createdAgent,
+  onCreated,
   onCancel,
   onComplete,
 }: {
   classes: AgentClass[];
+  createdAgent: AgentInstance | null;
+  onCreated: (agent: AgentInstance) => void;
   onCancel: () => void;
   onComplete: () => void;
 }) {
   const [classId, setClassId] = useState(classes[0]?.id || '');
-  const [mintedToken, setMintedToken] = useState('');
-  const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -103,8 +118,15 @@ function CreateInstanceForm({
         tool_overrides: toolOverrides,
       } as any);
 
-      if (res && res.jwt_token) {
-        setMintedToken(res.jwt_token);
+      if (res) {
+        onCreated({
+          ...res,
+          classId: res.classId || res.class_id || classId,
+          status: res.status || 'active',
+          lastAction: res.lastAction || 'Registered',
+          lastSeen: res.lastSeen || 'Just now',
+          tool_overrides: res.tool_overrides ?? toolOverrides,
+        });
       } else {
         onComplete();
       }
@@ -115,47 +137,32 @@ function CreateInstanceForm({
     }
   };
 
-  const copyToken = async () => {
-    const ok = await copyToClipboard(mintedToken);
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
-  if (mintedToken) {
+  if (createdAgent) {
     return (
       <div className="space-y-4 pt-2">
-        <div className="flex items-center gap-2 text-emerald-400 font-mono text-xs border border-emerald-500/20 bg-emerald-500/10 p-3 rounded">
-          <Key className="h-4 w-4 shrink-0" />
-          <span>Agent Instance Registered! JWT Token generated:</span>
+        <div className="flex items-start gap-2.5 text-emerald-400 font-mono text-xs border border-emerald-500/20 bg-emerald-500/10 p-3 rounded-lg">
+          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <div className="font-semibold">
+              Agent <span className="text-white">{createdAgent.id}</span> registered
+            </div>
+            <div className="font-sans text-[11px] text-ink-secondary">
+              Connect using OAuth 2.1 PKCE below — no static JWT token required. Use the Static Token tab only for headless/CI scripts.
+            </div>
+          </div>
         </div>
 
-        <div>
-          <Label className="text-xs text-ink-secondary mb-1 block">
-            Agent JWT Bearer Token (Pass in Authorization Header)
-          </Label>
-          <textarea
-            readOnly
-            value={mintedToken}
-            className="h-28 w-full border border-white/[0.08] bg-bg-deep/80 p-2.5 font-mono text-[11px] leading-relaxed rounded-lg text-accent select-text focus:outline-none"
-          />
-        </div>
+        <AgentConnectionSnippet
+          agent={createdAgent}
+          cls={selectedClass}
+          token={createdAgent.jwt_token}
+        />
 
-        <div className="flex justify-between items-center pt-2">
-          <Button
-            type="button"
-            onClick={copyToken}
-            className="border border-accent/35 bg-accent/15 text-accent hover:bg-accent/25 text-xs font-mono font-semibold px-4 h-8 cursor-pointer"
-          >
-            {copied ? <Check className="h-4 w-4 mr-2" /> : <Copy className="h-4 w-4 mr-2" />}
-            {copied ? 'Copied!' : 'Copy JWT Token'}
-          </Button>
-
+        <div className="flex justify-end pt-1">
           <Button
             type="button"
             onClick={onComplete}
-            className="border border-white/[0.08] bg-white/[0.06] text-ink-primary hover:bg-white/[0.12] text-xs font-mono cursor-pointer"
+            className="border border-accent/35 bg-accent/15 text-accent hover:bg-accent/25 text-xs font-mono font-semibold px-5 h-8 cursor-pointer"
           >
             Done
           </Button>

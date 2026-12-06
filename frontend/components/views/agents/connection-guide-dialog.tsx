@@ -37,7 +37,7 @@ export function AgentConnectionGuideModal({
               Instead, agents route all tool execution requests through the <strong className="text-ink-primary">Reflex gateway</strong>.
             </p>
             <p>
-              Every call is authenticated via Bearer JWT token, checked against your policies, parameter caps, and tool constraints before forwarding.
+              Every call is authenticated via OAuth 2.1 PKCE (or a static JWT bearer token for headless scripts), checked against your policies, parameter caps, and tool constraints before forwarding.
             </p>
           </div>
 

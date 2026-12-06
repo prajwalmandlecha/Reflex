@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { cn, copyToClipboard } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { renderHighlightedJson } from '@/components/ui/payload-viewer';
 import type { AgentInstance, AgentClass } from '@/lib/types';
 import { Copy, Check, RefreshCw, Terminal } from 'lucide-react';
 
@@ -95,7 +96,7 @@ export function AgentConnectionSnippet({
         </span>
         <div className="flex items-center gap-1 bg-white/[0.04] p-0.5 rounded-lg border border-white/[0.08]">
           {[
-            { id: 'mcp.json', label: 'mcp.json' },
+            { id: 'mcp.json', label: 'mcp.json (OAuth 2.1)' },
             { id: 'direct', label: 'Static Token' },
             { id: 'curl', label: 'cURL' },
           ].map((tab) => (
@@ -104,7 +105,7 @@ export function AgentConnectionSnippet({
               type="button"
               onClick={() => setActiveTab(tab.id as any)}
               className={cn(
-                'px-2.5 py-1 rounded-md text-[11px] font-mono uppercase transition-colors cursor-pointer',
+                'px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer',
                 activeTab === tab.id
                   ? 'bg-accent/15 text-accent font-semibold border border-accent/30'
                   : 'text-ink-secondary hover:text-ink-primary'
@@ -115,6 +116,12 @@ export function AgentConnectionSnippet({
           ))}
         </div>
       </div>
+
+      <p className="font-sans text-[11px] text-ink-secondary">
+        {activeTab === 'mcp.json'
+          ? 'Recommended — uses OAuth 2.1 PKCE so no static secret is stored in your MCP config.'
+          : 'Fallback for headless scripts & CI pipelines that cannot complete a browser OAuth login.'}
+      </p>
 
       {activeTab === 'direct' && canMint && onMintToken && (
         <div className="flex items-center justify-between border border-white/[0.08] bg-white/[0.02] px-3 py-2 rounded-lg font-mono">
@@ -149,56 +156,4 @@ export function AgentConnectionSnippet({
       </div>
     </div>
   );
-}
-
-function renderHighlightedJson(jsonStr: string) {
-  const bracketColors = ['text-amber-400', 'text-cyan-400', 'text-purple-400', 'text-emerald-400'];
-  let depth = 0;
-
-  return jsonStr.split('\n').map((line, lIdx) => {
-    const tokens = line.split(/("(?:\\.|[^"\\])*"|[{}[\]:,])/g);
-
-    return (
-      <div key={lIdx} className="leading-relaxed">
-        {tokens.map((token, tIdx) => {
-          if (!token) return null;
-
-          if (token === '{' || token === '[') {
-            const color = bracketColors[depth % bracketColors.length];
-            depth++;
-            return (
-              <span key={tIdx} className={cn('font-bold text-sm', color)}>
-                {token}
-              </span>
-            );
-          }
-
-          if (token === '}' || token === ']') {
-            depth = Math.max(0, depth - 1);
-            const color = bracketColors[depth % bracketColors.length];
-            return (
-              <span key={tIdx} className={cn('font-bold text-sm', color)}>
-                {token}
-              </span>
-            );
-          }
-
-          if (token.startsWith('"') && token.endsWith('"')) {
-            const isKey = line.indexOf(token) < line.indexOf(':') && line.includes(':');
-            return (
-              <span key={tIdx} className={isKey ? 'text-sky-300 font-semibold' : 'text-emerald-300'}>
-                {token}
-              </span>
-            );
-          }
-
-          if (token === ':' || token === ',') {
-            return <span key={tIdx} className="text-slate-500 font-bold">{token}</span>;
-          }
-
-          return <span key={tIdx} className="text-slate-300">{token}</span>;
-        })}
-      </div>
-    );
-  });
 }

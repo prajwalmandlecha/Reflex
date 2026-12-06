@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { formatDateTime, formatTimestamp } from '@/lib/format';
+import { JsonPayloadBox, ResponsePayloadViewer } from '@/components/ui/payload-viewer';
 import type { AuditLogEntry } from '@/lib/types';
 import { api } from '@/lib/api';
 import { Search, Download, ArrowRight, ShieldCheck, AlertTriangle, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
@@ -376,20 +377,14 @@ export function AuditLogView({
                           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                             <div>
                               <div className="mb-1 text-xs font-semibold text-ink-secondary">Request params</div>
-                              <pre className="max-h-44 overflow-auto rounded-lg border border-white/[0.08] bg-bg-deep/80 p-2.5 font-mono text-[11px] text-ink-primary">
-                                {entry.params && Object.keys(entry.params).length > 0 ? JSON.stringify(entry.params, null, 2) : '—'}
-                              </pre>
+                              <JsonPayloadBox data={entry.params} className="max-h-56" />
                             </div>
                             <div>
                               <div className="mb-1 text-xs font-semibold text-ink-secondary">Response body</div>
-                              <pre className="max-h-44 overflow-auto rounded-lg border border-white/[0.08] bg-bg-deep/80 p-2.5 font-mono text-[11px] text-ink-primary">
-                                {(() => {
-                                  const rd = entry.responseData ?? (entry as any).response_data;
-                                  if (!rd) return '—';
-                                  const obj = typeof rd === 'string' ? (() => { try { return JSON.parse(rd); } catch { return rd; } })() : rd;
-                                  return JSON.stringify(obj, null, 2);
-                                })()}
-                              </pre>
+                              <ResponsePayloadViewer
+                                data={entry.responseData ?? (entry as any).response_data}
+                                className="max-h-56"
+                              />
                             </div>
                           </div>
                         </td>

@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { formatTimestamp } from '@/lib/format';
+import { JsonPayloadBox, ResponsePayloadViewer } from '@/components/ui/payload-viewer';
 import type { ActivityEvent, AgentClass } from '@/lib/types';
 import { Search, ChevronDown, ChevronRight, Terminal, Shield, Zap, Bot } from 'lucide-react';
 
@@ -219,9 +220,7 @@ export function ActivityView({
                             Input Argument Payload
                           </span>
                         </div>
-                        <pre className="h-[130px] overflow-auto border border-white/[0.08] bg-bg-deep/80 p-2.5 font-mono text-[11px] text-ink-primary rounded-lg">
-                          {JSON.stringify(evt.params || {}, null, 2)}
-                        </pre>
+                        <JsonPayloadBox data={evt.params || {}} className="h-[170px]" />
                       </div>
 
                       <div>
@@ -231,17 +230,13 @@ export function ActivityView({
                             Tool Execution Response Payload
                           </span>
                         </div>
-                        <pre className="h-[130px] overflow-auto border border-white/[0.08] bg-bg-deep/80 p-2.5 font-mono text-[11px] text-emerald-300 rounded-lg">
-                          {(() => {
-                            const respData = evt.responseData || evt.response_data || (evt as any).result;
-                            if (respData) {
-                              return typeof respData === 'string' ? respData : JSON.stringify(respData, null, 2);
-                            }
-                            return isDeny
-                              ? JSON.stringify({ allow: false, reason: evt.reason || 'denied by policy' }, null, 2)
-                              : JSON.stringify({ status: 'completed', info: 'Execution returned success' }, null, 2);
-                          })()}
-                        </pre>
+                        {(() => {
+                          const respData = evt.responseData || evt.response_data || (evt as any).result;
+                          const displayData = respData ?? (isDeny
+                            ? { allow: false, reason: evt.reason || 'denied by policy' }
+                            : { status: 'completed', info: 'Execution returned success' });
+                          return <ResponsePayloadViewer data={displayData} className="h-[170px]" />;
+                        })()}
                       </div>
 
                       <div>
@@ -253,7 +248,7 @@ export function ActivityView({
                         </div>
                         <div
                           className={cn(
-                            'h-[130px] overflow-auto border p-2 font-mono text-xs rounded',
+                            'h-[170px] overflow-auto border p-2.5 font-mono text-xs rounded-lg',
                             isDeny
                               ? 'border-signal-stopped/30 bg-signal-stopped/5'
                               : 'border-signal-healthy/30 bg-signal-healthy/5'
