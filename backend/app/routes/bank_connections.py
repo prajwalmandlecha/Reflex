@@ -13,8 +13,10 @@ from app.services.config_propagation import (
     cache_prompt_routing,
     cache_resource_routing,
     cache_tool_routing,
+    parse_custom_headers,
     publish_config_update,
     serialize_tool_summary,
+    validate_custom_headers,
 )
 from app.services.mcp_discovery import (
     fetch_mcp_tools,
@@ -43,7 +45,7 @@ async def list_bank_connections(current_user: dict = Depends(require_permission(
         rows = await conn.fetch(
             """
             SELECT b.id, b.name, b.source_type, b.mcp_url, b.base_url, b.openapi_spec, b.credential_type,
-                   b.status, b.sensitive_response, b.created_at, b.updated_at
+                   b.status, b.sensitive_response, b.custom_headers, b.created_at, b.updated_at
             FROM bank_connections b
             ORDER BY b.name ASC
             """
@@ -94,6 +96,7 @@ async def list_bank_connections(current_user: dict = Depends(require_permission(
                     mcp_url=r["mcp_url"], base_url=r["base_url"], openapi_spec=r["openapi_spec"],
                     credential_type=r["credential_type"], status=r["status"] or "pending",
                     sensitive_response=bool(r["sensitive_response"]) if "sensitive_response" in r else False,
+                    custom_headers=parse_custom_headers(r["custom_headers"] if "custom_headers" in r else {}),
                     created_at=r["created_at"], updated_at=r["updated_at"], tool_count=len(conn_tools),
                     tools=conn_tools, resource_count=len(conn_resources), resources=conn_resources,
                     prompt_count=len(conn_prompts), prompts=conn_prompts,
@@ -244,6 +247,7 @@ async def create_bank_connection(b: BankConnectionCreate, current_user: dict = D
     try:
         validate_downstream_url(b.mcp_url)
         validate_downstream_url(b.base_url)
+        clean_headers = validate_custom_headers(b.custom_headers)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     # Derive a stable, URL-safe id from the display name when the client didn't
@@ -259,11 +263,12 @@ async def create_bank_connection(b: BankConnectionCreate, current_user: dict = D
     mcp_resources: list[dict] = []
     mcp_prompts: list[dict] = []
     if b.source_type == "native_mcp" and b.mcp_url:
-        mcp_tools = await fetch_mcp_tools(b.mcp_url)
+        hdr_kw = {"extra_headers": clean_headers} if clean_headers else {}
+        mcp_tools = await fetch_mcp_tools(b.mcp_url, **hdr_kw)
         status_val = "connected" if mcp_tools is not None else "error"
         if mcp_tools is not None:
-            mcp_resources = (await fetch_mcp_resources(b.mcp_url)) or []
-            mcp_prompts = (await fetch_mcp_prompts(b.mcp_url)) or []
+            mcp_resources = (await fetch_mcp_resources(b.mcp_url, **hdr_kw)) or []
+            mcp_prompts = (await fetch_mcp_prompts(b.mcp_url, **hdr_kw)) or []
     elif b.source_type == "openapi" and b.openapi_spec:
         try:
             _, openapi_tools = parse_openapi_spec(b.openapi_spec)
@@ -276,8 +281,8 @@ async def create_bank_connection(b: BankConnectionCreate, current_user: dict = D
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
-            INSERT INTO bank_connections (id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, encrypted_creds, status, sensitive_response)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            INSERT INTO bank_connections (id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, encrypted_creds, status, sensitive_response, custom_headers)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
             ON CONFLICT (id) DO UPDATE SET
                 name = EXCLUDED.name,
                 source_type = EXCLUDED.source_type,
@@ -298,10 +303,11 @@ async def create_bank_connection(b: BankConnectionCreate, current_user: dict = D
                 END,
                 status = EXCLUDED.status,
                 sensitive_response = EXCLUDED.sensitive_response,
+                custom_headers = EXCLUDED.custom_headers,
                 updated_at = NOW()
-            RETURNING id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, status, sensitive_response, created_at, updated_at
+            RETURNING id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, status, sensitive_response, custom_headers, created_at, updated_at
             """,
-            conn_id, b.name, b.source_type, b.mcp_url, b.base_url, b.openapi_spec, b.credential_type, enc_creds, status_val, b.sensitive_response,
+            conn_id, b.name, b.source_type, b.mcp_url, b.base_url, b.openapi_spec, b.credential_type, enc_creds, status_val, b.sensitive_response, json.dumps(clean_headers),
         )
 
         if mcp_tools:
@@ -330,6 +336,7 @@ async def create_bank_connection(b: BankConnectionCreate, current_user: dict = D
         mcp_url=row["mcp_url"], base_url=row["base_url"], openapi_spec=row["openapi_spec"],
         credential_type=row["credential_type"], status=row["status"],
         sensitive_response=row["sensitive_response"],
+        custom_headers=parse_custom_headers(row["custom_headers"] if "custom_headers" in row else {}),
         created_at=row["created_at"], updated_at=row["updated_at"],
         tool_count=len(discovered_tools), tools=discovered_tools,
         resource_count=len(discovered_resources), resources=discovered_resources,
@@ -346,22 +353,24 @@ async def sync_bank_connection(connection_id: str, current_user: dict = Depends(
     pool = get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
-            "SELECT id, name, source_type, mcp_url, base_url, openapi_spec, credential_type FROM bank_connections WHERE id = $1",
+            "SELECT id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, custom_headers FROM bank_connections WHERE id = $1",
             connection_id,
         )
         if not row:
             raise HTTPException(status_code=404, detail=f"Bank connection '{connection_id}' not found")
 
+        custom_headers = parse_custom_headers(row["custom_headers"] if "custom_headers" in row else {})
+        hdr_kw = {"extra_headers": custom_headers} if custom_headers else {}
         discovered_tools = []
         discovered_resources = []
         discovered_prompts = []
         if row["source_type"] == "native_mcp" and row["mcp_url"]:
-            mcp_tools = await fetch_mcp_tools(row["mcp_url"])
+            mcp_tools = await fetch_mcp_tools(row["mcp_url"], **hdr_kw)
             status_val = "connected" if mcp_tools is not None else "error"
             if mcp_tools:
                 discovered_tools = await _replace_tools(conn, connection_id, mcp_tools)
-                mcp_resources = (await fetch_mcp_resources(row["mcp_url"])) or []
-                mcp_prompts = (await fetch_mcp_prompts(row["mcp_url"])) or []
+                mcp_resources = (await fetch_mcp_resources(row["mcp_url"], **hdr_kw)) or []
+                mcp_prompts = (await fetch_mcp_prompts(row["mcp_url"], **hdr_kw)) or []
                 discovered_resources = await _replace_resources(conn, connection_id, mcp_resources)
                 discovered_prompts = await _replace_prompts(conn, connection_id, mcp_prompts)
         elif row["source_type"] == "openapi" and row["openapi_spec"]:
@@ -440,6 +449,7 @@ async def sync_bank_connection(connection_id: str, current_user: dict = Depends(
         id=row["id"], name=row["name"], source_type=row["source_type"],
         mcp_url=row["mcp_url"], base_url=row["base_url"], openapi_spec=row["openapi_spec"],
         credential_type=row["credential_type"], status=status_val,
+        custom_headers=custom_headers,
         created_at=updated["created_at"], updated_at=updated["updated_at"],
         tool_count=len(discovered_tools), tools=discovered_tools,
         resource_count=len(discovered_resources), resources=discovered_resources,
@@ -455,6 +465,7 @@ async def update_bank_connection(connection_id: str, b: BankConnectionUpdate, cu
     try:
         validate_downstream_url(b.mcp_url)
         validate_downstream_url(b.base_url)
+        clean_headers = validate_custom_headers(b.custom_headers) if b.custom_headers is not None else None
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     pool = get_pool()
@@ -470,6 +481,7 @@ async def update_bank_connection(connection_id: str, b: BankConnectionUpdate, cu
         credential_type = b.credential_type if b.credential_type is not None else row["credential_type"]
         status_val = b.status if b.status is not None else row["status"]
         sensitive_response = b.sensitive_response if b.sensitive_response is not None else row["sensitive_response"]
+        custom_headers = clean_headers if clean_headers is not None else parse_custom_headers(row["custom_headers"] if "custom_headers" in row else {})
         url_changed = (b.mcp_url is not None and b.mcp_url != row["mcp_url"]) or (b.base_url is not None and b.base_url != row["base_url"])
         if url_changed and row["encrypted_creds"] and b.credentials is None:
             raise HTTPException(status_code=400, detail="Changing connection URL requires re-supplying credentials")
@@ -480,11 +492,11 @@ async def update_bank_connection(connection_id: str, b: BankConnectionUpdate, cu
             UPDATE bank_connections
             SET name = $2, mcp_url = $3, base_url = $4, openapi_spec = $5,
                 credential_type = $6, encrypted_creds = $7, status = $8,
-                sensitive_response = $9, updated_at = NOW()
+                sensitive_response = $9, custom_headers = $10::jsonb, updated_at = NOW()
             WHERE id = $1
-            RETURNING id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, status, sensitive_response, created_at, updated_at
+            RETURNING id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, status, sensitive_response, custom_headers, created_at, updated_at
             """,
-            connection_id, name, mcp_url, base_url, openapi_spec, credential_type, enc_creds, status_val, sensitive_response,
+            connection_id, name, mcp_url, base_url, openapi_spec, credential_type, enc_creds, status_val, sensitive_response, json.dumps(custom_headers),
         )
 
         tools_rows = await conn.fetch(
@@ -537,6 +549,7 @@ async def update_bank_connection(connection_id: str, b: BankConnectionUpdate, cu
         mcp_url=updated["mcp_url"], base_url=updated["base_url"], openapi_spec=updated["openapi_spec"],
         credential_type=updated["credential_type"], status=updated["status"],
         sensitive_response=updated["sensitive_response"],
+        custom_headers=parse_custom_headers(updated["custom_headers"] if "custom_headers" in updated else custom_headers),
         created_at=updated["created_at"], updated_at=updated["updated_at"],
         tool_count=len(tools_list), tools=tools_list,
         resource_count=len(resources_list), resources=resources_list,
@@ -586,6 +599,7 @@ async def register_openapi_spec(connection_id: str, payload: dict, current_user:
     try:
         validate_downstream_url(base_url)
         spec_data, extracted_tools = parse_openapi_spec(spec_text)
+        clean_headers = validate_custom_headers(payload.get("custom_headers"))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -612,8 +626,8 @@ async def register_openapi_spec(connection_id: str, payload: dict, current_user:
         sensitive_response = bool(payload.get("sensitive_response", False))
         await conn.execute(
             """
-            INSERT INTO bank_connections (id, name, source_type, base_url, openapi_spec, credential_type, encrypted_creds, status, sensitive_response)
-            VALUES ($1, $2, 'openapi', $3, $4, $5, $6, $7, $8)
+            INSERT INTO bank_connections (id, name, source_type, base_url, openapi_spec, credential_type, encrypted_creds, status, sensitive_response, custom_headers)
+            VALUES ($1, $2, 'openapi', $3, $4, $5, $6, $7, $8, $9::jsonb)
             ON CONFLICT (id) DO UPDATE SET
                 name = EXCLUDED.name,
                 base_url = EXCLUDED.base_url,
@@ -630,9 +644,10 @@ async def register_openapi_spec(connection_id: str, payload: dict, current_user:
                 END,
                 status = EXCLUDED.status,
                 sensitive_response = EXCLUDED.sensitive_response,
+                custom_headers = EXCLUDED.custom_headers,
                 updated_at = NOW()
             """,
-            connection_id, name, base_url, spec_text, credential_type, enc_creds, status_val, sensitive_response,
+            connection_id, name, base_url, spec_text, credential_type, enc_creds, status_val, sensitive_response, json.dumps(clean_headers),
         )
 
         # Upsert via _replace_tools so re-importing a spec updates schemas and

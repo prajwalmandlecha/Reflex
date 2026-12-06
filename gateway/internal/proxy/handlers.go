@@ -229,12 +229,17 @@ func (p *MCPProxy) handleOpenAPIRequest(
 				p.sendErrorResponse(w, r, reqID, reason)
 			} else {
 				restReq = restReq.WithContext(r.Context())
-				// Fallback to incoming HTTP request Idempotency-Key if not set via args
+				// Fallback to incoming HTTP request Idempotency-Key / X-Sandbox-ID if not set via args
 				if restReq.Header.Get("Idempotency-Key") == "" {
 					if idem := r.Header.Get("Idempotency-Key"); idem != "" {
 						restReq.Header.Set("Idempotency-Key", idem)
 					} else if idem := r.Header.Get("X-Idempotency-Key"); idem != "" {
 						restReq.Header.Set("Idempotency-Key", idem)
+					}
+				}
+				if restReq.Header.Get("X-Sandbox-ID") == "" {
+					if sbx := r.Header.Get("X-Sandbox-ID"); sbx != "" {
+						restReq.Header.Set("X-Sandbox-ID", sbx)
 					}
 				}
 				// Inject the downstream bank's OWN credentials (never the agent's JWT).

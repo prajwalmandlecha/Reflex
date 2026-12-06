@@ -31,8 +31,94 @@ import {
   Link2,
   Loader2,
   Plug,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import { isValidHttpUrl, slugifyName, sourceTypeLabel } from './constants';
+
+type HeaderRow = { key: string; value: string };
+
+function headersRecordToRows(rec?: Record<string, string>): HeaderRow[] {
+  if (!rec) return [];
+  return Object.entries(rec).map(([key, value]) => ({ key, value }));
+}
+
+function rowsToHeadersRecord(rows: HeaderRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    const k = row.key.trim();
+    if (k) out[k] = row.value.trim();
+  }
+  return out;
+}
+
+function CustomHeadersEditor({
+  rows,
+  onChange,
+}: {
+  rows: HeaderRow[];
+  onChange: (rows: HeaderRow[]) => void;
+}) {
+  return (
+    <div className="space-y-2 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <Label className="font-sans text-xs text-ink-secondary">
+            Custom Downstream Headers <span className="text-ink-secondary/60">(optional)</span>
+          </Label>
+          <p className="font-sans text-[11px] text-ink-secondary/75">
+            Static headers injected on every downstream request (e.g. <span className="font-mono">X-Sandbox-ID</span>, <span className="font-mono">X-Tenant-ID</span>).
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onChange([...rows, { key: '', value: '' }])}
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded border border-accent/30 bg-accent/10 px-2 py-1 font-sans text-[11px] font-medium text-accent transition-colors hover:bg-accent/20"
+        >
+          <Plus className="h-3 w-3" />
+          Add header
+        </button>
+      </div>
+
+      {rows.length > 0 && (
+        <div className="space-y-2 pt-1">
+          {rows.map((row, idx) => (
+            <div key={idx} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+              <Input
+                value={row.key}
+                onChange={(e) => {
+                  const next = [...rows];
+                  next[idx] = { ...row, key: e.target.value };
+                  onChange(next);
+                }}
+                placeholder="X-Sandbox-ID"
+                className="h-8 border-white/[0.08] bg-white/[0.04] font-mono text-xs text-ink-primary"
+              />
+              <Input
+                value={row.value}
+                onChange={(e) => {
+                  const next = [...rows];
+                  next[idx] = { ...row, value: e.target.value };
+                  onChange(next);
+                }}
+                placeholder="reflex-demo"
+                className="h-8 border-white/[0.08] bg-white/[0.04] font-mono text-xs text-ink-primary"
+              />
+              <button
+                type="button"
+                onClick={() => onChange(rows.filter((_, i) => i !== idx))}
+                title="Remove header"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-white/[0.08] bg-white/[0.03] text-ink-secondary transition-colors hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function RegisterConnectionDialog({
   open,
@@ -114,6 +200,9 @@ function EditConnectionForm({
   const [endpointUrl, setEndpointUrl] = useState(initialUrl);
   const [authType, setAuthType] = useState(conn.authType || 'none');
   const [token, setToken] = useState('');
+  const [headerRows, setHeaderRows] = useState<HeaderRow[]>(() =>
+    headersRecordToRows(conn.custom_headers)
+  );
 
   const hadAuth = Boolean(conn.authType && conn.authType !== 'none');
   const urlChanged = endpointUrl.trim() !== initialUrl.trim();
@@ -161,6 +250,7 @@ function EditConnectionForm({
         credential_type: authType,
         credentials:
           authType !== 'none' && trimmedToken ? trimmedToken : undefined,
+        custom_headers: rowsToHeadersRecord(headerRows),
       });
       toast({
         title: `Updated ${trimmedName}`,
@@ -271,6 +361,8 @@ function EditConnectionForm({
         )}
       </div>
 
+      <CustomHeadersEditor rows={headerRows} onChange={setHeaderRows} />
+
       <DialogFooter className="border-t border-white/[0.08] pt-4">
         <Button
           type="button"
@@ -315,12 +407,14 @@ function RegisterConnectionForm({
   const [mcpUrl, setMcpUrl] = useState('');
   const [mcpAuthType, setMcpAuthType] = useState('none');
   const [mcpToken, setMcpToken] = useState('');
+  const [mcpHeaders, setMcpHeaders] = useState<HeaderRow[]>([]);
 
   // OpenAPI Form Fields
   const [apiName, setApiName] = useState('');
   const [apiBaseUrl, setApiBaseUrl] = useState('');
   const [apiAuthType, setApiAuthType] = useState('none');
   const [apiToken, setApiToken] = useState('');
+  const [apiHeaders, setApiHeaders] = useState<HeaderRow[]>([]);
   const [specInputMode, setSpecInputMode] = useState<'raw' | 'url'>('raw');
   const [specUrl, setSpecUrl] = useState('');
   const [specRaw, setSpecRaw] = useState('');
@@ -359,6 +453,7 @@ function RegisterConnectionForm({
         mcp_url: trimmedUrl,
         credential_type: mcpAuthType,
         credentials: mcpAuthType !== 'none' ? trimmedToken : undefined,
+        custom_headers: rowsToHeadersRecord(mcpHeaders),
       } as any);
       toast({
         title: `Connected ${trimmedName}`,
@@ -433,7 +528,8 @@ function RegisterConnectionForm({
         trimmedBaseUrl || undefined,
         trimmedName,
         apiAuthType,
-        apiAuthType !== 'none' ? trimmedToken : undefined
+        apiAuthType !== 'none' ? trimmedToken : undefined,
+        rowsToHeadersRecord(apiHeaders)
       );
       toast({
         title: `Registered ${trimmedName}`,
@@ -595,6 +691,8 @@ function RegisterConnectionForm({
             )}
           </div>
 
+          <CustomHeadersEditor rows={mcpHeaders} onChange={setMcpHeaders} />
+
           <DialogFooter className="border-t border-white/[0.08] pt-4">
             <Button
               type="button"
@@ -693,6 +791,8 @@ function RegisterConnectionForm({
               </div>
             )}
           </div>
+
+          <CustomHeadersEditor rows={apiHeaders} onChange={setApiHeaders} />
 
           <div>
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">

@@ -139,7 +139,7 @@ function CreateInstanceForm({
 
   if (createdAgent) {
     return (
-      <div className="space-y-4 pt-2">
+      <div className="space-y-4 pt-2 min-w-0">
         <div className="flex items-start gap-2.5 text-emerald-400 font-mono text-xs border border-emerald-500/20 bg-emerald-500/10 p-3 rounded-lg">
           <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
           <div className="space-y-0.5">

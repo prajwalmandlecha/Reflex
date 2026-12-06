@@ -246,6 +246,7 @@ export const api = {
       prompt_count: b.prompt_count,
       prompts: b.prompts || [],
       authType: b.credential_type || undefined,
+      custom_headers: b.custom_headers && typeof b.custom_headers === "object" ? b.custom_headers : {},
       lastSync: b.updated_at || undefined,
     }));
   },
@@ -287,6 +288,7 @@ export const api = {
       openapi_spec: string;
       credential_type: string;
       credentials: string;
+      custom_headers: Record<string, string>;
       status: string;
     }>,
   ): Promise<BankConnection> {
@@ -313,6 +315,7 @@ export const api = {
     name?: string,
     credentialType?: string,
     credentials?: string,
+    customHeaders?: Record<string, string>,
   ): Promise<{ tool_count: number }> {
     return request<{ tool_count: number }>(
       `/api/v1/connections/${connectionId}/openapi`,
@@ -324,6 +327,9 @@ export const api = {
           name,
           credential_type: credentialType,
           credentials,
+          ...(customHeaders && Object.keys(customHeaders).length > 0
+            ? { custom_headers: customHeaders }
+            : {}),
         }),
       },
     );

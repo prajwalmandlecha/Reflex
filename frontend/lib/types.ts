@@ -65,6 +65,7 @@ export type BankConnection = {
   prompts?: BankPrompt[];
   authType?: string;
   credential_type?: string;
+  custom_headers?: Record<string, string>;
   lastSync?: string;
 };
 

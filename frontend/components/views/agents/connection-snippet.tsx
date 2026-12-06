@@ -89,7 +89,7 @@ export function AgentConnectionSnippet({
   };
 
   return (
-    <div className="border border-white/[0.08] bg-white/[0.02] p-3.5 rounded-xl space-y-3 font-mono text-xs">
+    <div className="min-w-0 border border-white/[0.08] bg-white/[0.02] p-3.5 rounded-xl space-y-3 font-mono text-xs">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-[11px] text-accent font-semibold flex items-center gap-1.5">
           <Terminal className="h-3.5 w-3.5" /> MCP Server Connection
@@ -140,8 +140,8 @@ export function AgentConnectionSnippet({
         </div>
       )}
 
-      <div className="relative">
-        <pre className="min-h-[140px] max-h-[260px] overflow-x-auto overflow-y-auto bg-bg-deep/80 border border-white/[0.08] p-3 pr-20 rounded-lg text-xs font-mono leading-relaxed select-text whitespace-pre">
+      <div className="relative min-w-0">
+        <pre className="w-full min-h-[140px] max-h-[260px] overflow-x-auto overflow-y-auto bg-bg-deep/80 border border-white/[0.08] p-3 pr-20 rounded-lg text-xs font-mono leading-relaxed select-text whitespace-pre">
           {activeTab === 'mcp.json' || activeTab === 'direct' ? renderHighlightedJson(activeSnippet) : activeSnippet}
         </pre>
         <button

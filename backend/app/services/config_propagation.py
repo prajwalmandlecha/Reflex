@@ -464,6 +464,62 @@ async def cache_active_policies():
         await redis.set("agp:policy:active", combined)
 
 
+_RESERVED_CONNECTION_HEADERS = frozenset({
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "authorization",
+    "x-internal-token",
+    "x-forwarded-by",
+})
+
+
+def parse_custom_headers(raw: Any) -> dict[str, str]:
+    """Normalize a stored JSON/dict custom_headers value into {header: value}."""
+    if not raw:
+        return {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:
+            return {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, str] = {}
+    for k, v in raw.items():
+        if isinstance(k, str) and k.strip() and v is not None:
+            out[k.strip()] = str(v).strip()
+    return out
+
+
+def validate_custom_headers(raw: dict[str, Any] | None) -> dict[str, str]:
+    """Validate and sanitize user-supplied custom headers for a bank connection.
+
+    Blocks CRLF/NUL injection and reserved transport/auth headers so custom
+    headers cannot spoof Host or overwrite gateway-managed Authorization."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("custom_headers must be an object mapping header names to string values")
+    cleaned: dict[str, str] = {}
+    for key, val in raw.items():
+        if not isinstance(key, str):
+            raise ValueError("custom_headers keys must be strings")
+        k = key.strip()
+        if not k:
+            continue
+        if any(c in k for c in ("\r", "\n", "\x00", ":", " ")):
+            raise ValueError(f"Invalid custom header name: {k!r}")
+        if k.lower() in _RESERVED_CONNECTION_HEADERS:
+            raise ValueError(f"Header {k!r} is reserved and managed by connection authentication")
+        v = "" if val is None else str(val).strip()
+        if any(c in v for c in ("\r", "\n", "\x00")):
+            raise ValueError(f"Invalid characters in value for header {k!r}")
+        cleaned[k] = v
+    return cleaned
+
+
 def _build_downstream_auth(credential_type: str | None, encrypted_creds: str | None) -> dict | None:
     """Decrypt a connection's stored credentials into a downstream-auth descriptor
     the gateway can inject at proxy time. Returns None when no creds are set.
@@ -489,7 +545,7 @@ async def cache_bank_connections():
     redis = get_redis()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, encrypted_creds, status, sensitive_response FROM bank_connections WHERE status = 'connected'"
+            "SELECT id, name, source_type, mcp_url, base_url, openapi_spec, credential_type, encrypted_creds, status, sensitive_response, custom_headers FROM bank_connections WHERE status = 'connected'"
         )
         mapping = {}
         for r in rows:
@@ -504,6 +560,7 @@ async def cache_bank_connections():
                 "openapi_spec": r["openapi_spec"],
                 # Decrypted downstream credentials for the gateway to inject.
                 "downstream_auth": _build_downstream_auth(r["credential_type"], r["encrypted_creds"]),
+                "custom_headers": parse_custom_headers(_record_field(r, "custom_headers", {})),
                 "sensitive_response": bool(r["sensitive_response"]),
             }
         await redis.set("agp:connections", json.dumps(mapping))
@@ -516,7 +573,7 @@ async def cache_bank_connections_list():
         rows = await conn.fetch(
             """
             SELECT b.id, b.name, b.source_type, b.mcp_url, b.base_url, b.openapi_spec, b.credential_type,
-                   b.status, b.sensitive_response, b.created_at, b.updated_at
+                   b.status, b.sensitive_response, b.custom_headers, b.created_at, b.updated_at
             FROM bank_connections b
             ORDER BY b.name ASC
             """
@@ -571,6 +628,7 @@ async def cache_bank_connections_list():
             "credential_type": r["credential_type"],
             "status": r["status"] or "pending",
             "sensitive_response": bool(_record_field(r, "sensitive_response", False)),
+            "custom_headers": parse_custom_headers(_record_field(r, "custom_headers", {})),
             "created_at": r["created_at"].isoformat() if r["created_at"] else None,
             "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
             "tool_count": len(conn_tools),

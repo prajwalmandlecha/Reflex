@@ -198,7 +198,7 @@ func (p *MCPProxy) doProxyRequest(r *http.Request, targetURL string, bodyBytes [
 		return nil
 	}
 
-	allowedHeaders := []string{"Content-Type", "Accept", "Accept-Encoding", "Idempotency-Key", "X-Idempotency-Key"}
+	allowedHeaders := []string{"Content-Type", "Accept", "Accept-Encoding", "Idempotency-Key", "X-Idempotency-Key", "X-Sandbox-ID"}
 	for _, h := range allowedHeaders {
 		if vv := r.Header.Values(h); len(vv) > 0 {
 			for _, v := range vv {

@@ -366,3 +366,21 @@ async def test_jwt_decode_verifies_issuer_and_close_redis_uses_aclose():
     await redis_mod.close_redis()
     mock_redis.aclose.assert_awaited_once()
     assert redis_mod.redis_client is None
+
+
+def test_validate_and_parse_custom_headers():
+    from app.services.config_propagation import parse_custom_headers, validate_custom_headers
+
+    assert validate_custom_headers({" X-Sandbox-ID ": " reflex-demo ", "": "ignored"}) == {
+        "X-Sandbox-ID": "reflex-demo"
+    }
+    assert parse_custom_headers('{"X-Sandbox-ID": "reflex-demo"}') == {"X-Sandbox-ID": "reflex-demo"}
+
+    for bad in [
+        {"Authorization": "Bearer sneaky"},
+        {"Host": "evil.example"},
+        {"X-Bad\r\nHeader": "val"},
+        {"X-Good": "bad\nval"},
+    ]:
+        with pytest.raises(ValueError):
+            validate_custom_headers(bad)

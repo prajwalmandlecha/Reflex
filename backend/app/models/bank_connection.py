@@ -15,6 +15,7 @@ class BankConnectionBase(BaseModel):
     openapi_spec: str | None = None
     credential_type: str | None = None
     sensitive_response: bool = False  # suppress response body in audit/events
+    custom_headers: dict[str, str] = Field(default_factory=dict)
 
 
 class BankConnectionCreate(BankConnectionBase):
@@ -32,6 +33,7 @@ class BankConnectionUpdate(BaseModel):
     credentials: str | None = None
     status: str | None = None
     sensitive_response: bool | None = None
+    custom_headers: dict[str, str] | None = None
 
 
 class BankConnectionResponse(BankConnectionBase):

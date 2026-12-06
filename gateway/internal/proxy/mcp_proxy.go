@@ -210,22 +210,25 @@ func NewMCPProxy(
 // connectionEntry mirrors a single bank_connections row as cached in Redis
 // under agp:connections by the backend.
 type connectionEntry struct {
-	ID                string          `json:"id"`
-	Name              string          `json:"name"`
-	SourceType        string          `json:"source_type"`
-	MCPURL            string          `json:"mcp_url"`
-	BaseURL           string          `json:"base_url"`
-	OpenAPISpec       string          `json:"openapi_spec"`
-	DownstreamAuth    *downstreamAuth `json:"downstream_auth"`
-	SensitiveResponse bool            `json:"sensitive_response"`
+	ID                string            `json:"id"`
+	Name              string            `json:"name"`
+	SourceType        string            `json:"source_type"`
+	MCPURL            string            `json:"mcp_url"`
+	BaseURL           string            `json:"base_url"`
+	OpenAPISpec       string            `json:"openapi_spec"`
+	DownstreamAuth    *downstreamAuth   `json:"downstream_auth"`
+	CustomHeaders     map[string]string `json:"custom_headers"`
+	SensitiveResponse bool              `json:"sensitive_response"`
 }
 
-// downstreamAuth carries a connection's decrypted credentials so the gateway
-// can authenticate to the downstream bank server. The backend decrypts (it owns
-// FERNET_KEY) and hands the ready-to-use secret via Redis.
+// downstreamAuth carries a connection's decrypted credentials and optional
+// static custom headers so the gateway can inject them on downstream calls.
+// The backend decrypts (it owns FERNET_KEY) and hands the ready-to-use secret
+// via Redis (which is already the trusted config channel).
 type downstreamAuth struct {
-	Type   string `json:"type"` // bearer | api_key | basic | header
-	Secret string `json:"secret"`
+	Type          string            `json:"type"` // bearer | api_key | basic | header
+	Secret        string            `json:"secret"`
+	CustomHeaders map[string]string `json:"custom_headers,omitempty"`
 }
 
 // --- Connection / Target Loading ---
@@ -305,8 +308,21 @@ func (p *MCPProxy) loadConnectionAuth(ctx context.Context) {
 	newAuth := make(map[string]*downstreamAuth)
 	newSens := make(map[string]bool)
 	for id, conn := range mapping {
+		var entry *downstreamAuth
 		if conn.DownstreamAuth != nil && conn.DownstreamAuth.Secret != "" {
-			newAuth[id] = conn.DownstreamAuth
+			entry = &downstreamAuth{
+				Type:   conn.DownstreamAuth.Type,
+				Secret: conn.DownstreamAuth.Secret,
+			}
+		}
+		if len(conn.CustomHeaders) > 0 {
+			if entry == nil {
+				entry = &downstreamAuth{}
+			}
+			entry.CustomHeaders = conn.CustomHeaders
+		}
+		if entry != nil {
+			newAuth[id] = entry
 		}
 		if conn.SensitiveResponse {
 			newSens[id] = true

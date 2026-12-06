@@ -154,12 +154,40 @@ func (p *MCPProxy) publishEvent(ctx context.Context, event GovernanceEvent) {
 	}
 }
 
-// injectDownstreamAuth sets the appropriate auth header on an outbound request
-// to a downstream bank server, based on the connection's credential type. The
-// agent's own JWT is never forwarded (stripped earlier); this is the bank's
-// OWN credential, which is a separate trust boundary.
+var reservedDownstreamHeaders = map[string]bool{
+	"host":              true,
+	"content-length":    true,
+	"transfer-encoding": true,
+	"connection":        true,
+	"authorization":     true,
+	"x-internal-token":  true,
+	"x-forwarded-by":    true,
+}
+
+// injectDownstreamAuth sets static custom headers and the appropriate auth
+// header on an outbound request to a downstream bank server, based on the
+// connection's configuration. The agent's own JWT is never forwarded (stripped
+// earlier); this is the bank's OWN credential/header set.
 func injectDownstreamAuth(req *http.Request, auth *downstreamAuth) {
-	if auth == nil || auth.Secret == "" {
+	if auth == nil {
+		return
+	}
+	for k, v := range auth.CustomHeaders {
+		key := strings.TrimSpace(k)
+		if key == "" || strings.ContainsAny(key, "\r\n\x00: ") || reservedDownstreamHeaders[strings.ToLower(key)] {
+			continue
+		}
+		val := strings.TrimSpace(v)
+		if strings.ContainsAny(val, "\r\n\x00") {
+			continue
+		}
+		// Respect explicit per-call header overrides (e.g. OpenAPI tool args)
+		// while supplying the connection's configured default on every call.
+		if req.Header.Get(key) == "" {
+			req.Header.Set(key, val)
+		}
+	}
+	if auth.Secret == "" {
 		return
 	}
 	switch auth.Type {

@@ -170,6 +170,14 @@ export function BankConnectionsView({
                             {authTypeLabel[conn.authType] ?? conn.authType} auth
                           </span>
                         )}
+                        {conn.custom_headers && Object.keys(conn.custom_headers).length > 0 && (
+                          <span
+                            className="whitespace-nowrap rounded border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[11px] text-sky-300"
+                            title={Object.entries(conn.custom_headers).map(([k, v]) => `${k}: ${v}`).join('\n')}
+                          >
+                            +{Object.keys(conn.custom_headers).length} header{Object.keys(conn.custom_headers).length === 1 ? '' : 's'}
+                          </span>
+                        )}
                         {conn.lastSync && (
                           <span className="whitespace-nowrap text-ink-secondary/80">
                             Synced {formatRelative(conn.lastSync)}

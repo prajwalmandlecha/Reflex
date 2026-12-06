@@ -71,7 +71,23 @@ async def _mcp_request(client: httpx.AsyncClient, mcp_url: str, headers: dict, m
     return json.loads(raw_body)
 
 
-async def fetch_mcp_tools(mcp_url: str, timeout: float = 2.0) -> list[dict] | None:
+def _build_mcp_headers(extra_headers: dict[str, str] | None = None) -> dict[str, str]:
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+    }
+    if extra_headers:
+        for k, v in extra_headers.items():
+            if k.lower() not in ("content-type", "accept", "host", "content-length"):
+                headers[k] = v
+    return headers
+
+
+async def fetch_mcp_tools(
+    mcp_url: str,
+    timeout: float = 2.0,
+    extra_headers: dict[str, str] | None = None,
+) -> list[dict] | None:
     """Perform MCP JSON-RPC initialize and tools/list request to discover tools and input schemas.
 
     Returns the discovered tool list on success (possibly empty), or None when the
@@ -84,10 +100,7 @@ async def fetch_mcp_tools(mcp_url: str, timeout: float = 2.0) -> list[dict] | No
 
     try:
         validate_downstream_url(mcp_url)
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-        }
+        headers = _build_mcp_headers(extra_headers)
 
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             # 1. Send initialize (stateless protocol 2025-06-18; session optional)
@@ -128,7 +141,11 @@ async def fetch_mcp_tools(mcp_url: str, timeout: float = 2.0) -> list[dict] | No
         return None
 
 
-async def fetch_mcp_resources(mcp_url: str, timeout: float = 2.0) -> list[dict] | None:
+async def fetch_mcp_resources(
+    mcp_url: str,
+    timeout: float = 2.0,
+    extra_headers: dict[str, str] | None = None,
+) -> list[dict] | None:
     """Discover MCP resources (resources/list) from a native MCP server.
 
     Returns a list of {"uri", "name", "description", "mime_type", "exposed"} dicts,
@@ -138,10 +155,7 @@ async def fetch_mcp_resources(mcp_url: str, timeout: float = 2.0) -> list[dict] 
 
     try:
         validate_downstream_url(mcp_url)
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-        }
+        headers = _build_mcp_headers(extra_headers)
 
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             init_payload = {
@@ -180,7 +194,11 @@ async def fetch_mcp_resources(mcp_url: str, timeout: float = 2.0) -> list[dict] 
         return None
 
 
-async def fetch_mcp_prompts(mcp_url: str, timeout: float = 2.0) -> list[dict] | None:
+async def fetch_mcp_prompts(
+    mcp_url: str,
+    timeout: float = 2.0,
+    extra_headers: dict[str, str] | None = None,
+) -> list[dict] | None:
     """Discover MCP prompts (prompts/list) from a native MCP server.
 
     Returns a list of {"name", "description", "arguments", "exposed"} dicts,
@@ -190,10 +208,7 @@ async def fetch_mcp_prompts(mcp_url: str, timeout: float = 2.0) -> list[dict] | 
 
     try:
         validate_downstream_url(mcp_url)
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-        }
+        headers = _build_mcp_headers(extra_headers)
 
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             init_payload = {

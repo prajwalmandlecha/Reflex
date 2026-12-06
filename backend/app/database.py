@@ -80,11 +80,13 @@ async def init_db_schema():
         encrypted_creds         TEXT,
         status                  VARCHAR(32) DEFAULT 'pending',
         sensitive_response      BOOLEAN DEFAULT false,
+        custom_headers          JSONB DEFAULT '{}'::jsonb,
         created_at              TIMESTAMPTZ DEFAULT NOW(),
         updated_at              TIMESTAMPTZ DEFAULT NOW()
     );
-    -- Self-healing: add the sensitive_response column to existing tables.
+    -- Self-healing: add newer columns to existing tables.
     ALTER TABLE bank_connections ADD COLUMN IF NOT EXISTS sensitive_response BOOLEAN DEFAULT false;
+    ALTER TABLE bank_connections ADD COLUMN IF NOT EXISTS custom_headers JSONB DEFAULT '{}'::jsonb;
 
     CREATE TABLE IF NOT EXISTS tools (
         id                      SERIAL PRIMARY KEY,

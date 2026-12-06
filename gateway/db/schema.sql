@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS
         encrypted_creds TEXT,
         status VARCHAR(32) DEFAULT 'pending', -- connected / error / pending
         sensitive_response BOOLEAN DEFAULT false,
+        custom_headers JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
     );
